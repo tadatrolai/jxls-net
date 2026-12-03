@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <RootNamespace>Jxls.Npoi</RootNamespace>
+    <AssemblyName>Jxls.Npoi</AssemblyName>
+    <PackageId>Jxls.Npoi</PackageId>
+    <AcceptNPOIOSMFLicense>true</AcceptNPOIOSMFLicense>
+    <Description>NPOI Excel transformer and template filler for Jxls.Net.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\grid_template.xlsx" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NPOI" Version="2.8.1" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <ProjectReference Include="..\Jxls.Core\Jxls.Core.csproj" />
+  </ItemGroup>
+</Project>

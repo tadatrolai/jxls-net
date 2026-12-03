@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <Version>3.0.0</Version>
+    <Authors>Jxls.Net Contributors</Authors>
+    <Company>Jxls.Net</Company>
+    <Product>Jxls.Net</Product>
+    <Description>A C#/.NET port of JXLS 3.x for declarative Excel template-based report generation.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/jxls-net/jxls-net</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/jxls-net/jxls-net</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>excel;xlsx;xls;reporting;template;jxls;npoi</PackageTags>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>
