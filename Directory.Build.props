@@ -10,7 +10,9 @@
     <RepositoryUrl>https://github.com/tadatrolai/jxls-net</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageTags>excel;xlsx;xls;reporting;template;jxls;npoi</PackageTags>
+    <PackageTags>excel;excel-template;excel-report;xlsx;xls;reporting;template;jxls;npoi;dotnet;csharp</PackageTags>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

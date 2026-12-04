@@ -1,13 +1,25 @@
 # Jxls.Net
 
-**Jxls.Net** is a C# / .NET port of [JXLS 3.x](https://github.com/jxlsteam/jxls) for declarative Excel template-based report generation.
+[![NuGet](https://img.shields.io/nuget/v/Jxls.Npoi.svg?label=NuGet%20Jxls.Npoi)](https://www.nuget.org/packages/Jxls.Npoi)
+[![NuGet Core](https://img.shields.io/nuget/v/Jxls.Core.svg?label=NuGet%20Jxls.Core)](https://www.nuget.org/packages/Jxls.Core)
+[![CI](https://github.com/tadatrolai/jxls-net/actions/workflows/ci.yml/badge.svg)](https://github.com/tadatrolai/jxls-net/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-Instead of imperatively building rows, cells, styles, and formulas in code, you design your Excel `.xlsx` / `.xls` template visually in Microsoft Excel or LibreOffice Calc, annotate it with `jx:` cell comments (`jx:area`, `jx:each`, `jx:if`, `jx:grid`, `jx:updateCell`), and fill it with your .NET data models.
+**Jxls.Net** is a C# / .NET port of [JXLS 3.x](https://github.com/jxlsteam/jxls) for **declarative Excel template-based report generation**. Design your report layout, styles, charts, and formulas directly in Excel (`.xlsx` or `.xls`), annotate cells with `jx:*` comments, and fill them with .NET objects or dictionaries — no brittle cell-by-cell imperative code.
 
-## Packages
+> **AI / LLM Agents:** See [`llms.txt`](llms.txt) for a concise, single-file API and template syntax reference.
 
-- **`Jxls.Core`** — Core template engine, area/cell model, command system, formula processors, and sandboxed expression evaluator (`DynamicExpresso.Core`). Targets `netstandard2.0` and `net8.0`.
-- **`Jxls.Npoi`** — NPOI-based Excel transformer, comment area builder, `JxlsNpoiTemplateFillerBuilder`, and `SimpleExporter`.
+---
+
+## Features
+
+- **100% Declarative Excel Templates**: `jx:area`, `jx:each` (`select`, `orderBy`, `groupBy`, `direction="RIGHT"`, `multisheet`), `jx:if` (`ifArea` / `elseArea`), `jx:grid`, `jx:updateCell`, `jx:mergeCells`, `jx:areaColumnMerge`, `jx:autoRowHeight`, `jx:image`.
+- **Automatic Excel Formula Expansion**: `SUM(B3)` automatically rewrites to `SUM(B3:B102)` after dynamic row/column expansion (`StandardFormulaProcessor` & `FastFormulaProcessor`).
+- **Full `.xlsx`, `.xls`, and `SXSSF` Streaming Support**: Powered by **NPOI 2.8.1** (Apache-2.0).
+- **Sandboxed Expression Engine**: Powered by **DynamicExpresso.Core** (MIT) — supports POCOs, `IDictionary<string, object?>`, `ExpandoObject`, nested properties, arithmetic/ternary, and case-insensitive lookup (existing Java JXLS templates like `${emp.name}` work directly with C# `Employee.Name`).
+- **Multi-Target**: `netstandard2.0` + `net8.0` (compatible with .NET Framework 4.8+ and .NET 6/8/9/10).
+
+---
 
 ## Installation
 
@@ -15,59 +27,75 @@ Instead of imperatively building rows, cells, styles, and formulas in code, you 
 dotnet add package Jxls.Npoi
 ```
 
-## Quick Start
+*(Installing `Jxls.Npoi` automatically includes `Jxls.Core`.)*
 
-### 1. Declarative Template Filling (`JxlsNpoiTemplateFillerBuilder`)
+---
 
-In your Excel template, add a comment on cell `A1`:
-```
-jx:area(lastCell="C4")
-```
-And on row 4 (cell `A4`):
-```
-jx:each(items="employees", var="emp", lastCell="C4")
-```
-With cells `${emp.Name}`, `${emp.BirthDate}`, `${emp.Payment}`.
+## 10-Line Quickstart
 
-Then in C#:
+1. In `template.xlsx`:
+   - Cell `A1` comment: `jx:area(lastCell="D4")`
+   - Cell `A3` comment: `jx:each(items="employees" var="emp" lastCell="D3")`
+   - Row 3 cells: `${emp.Name}`, `${emp.Payment}`, `${emp.Bonus}`, `${emp.Payment + emp.Bonus}`
+   - Row 4 cells: `Total`, `=SUM(B3)`, `=SUM(C3)`, `=SUM(D3)`
+2. Fill the template in C#:
 
 ```csharp
 using System.Collections.Generic;
-using Jxls.Npoi.Builder;
+using Jxls.Builder;
+using Jxls.Transform.Npoi;
 
 var data = new Dictionary<string, object?>
 {
-    ["employees"] = employees
+    ["employees"] = new[]
+    {
+        new { Name = "Alice", Payment = 3000m, Bonus = 450m },
+        new { Name = "Bob",   Payment = 2500m, Bonus = 250m }
+    }
 };
 
 JxlsNpoiTemplateFillerBuilder.NewInstance()
-    .WithTemplate("employees_template.xlsx")
-    .Build()
-    .Fill(data, new JxlsOutputFile("employees_output.xlsx"));
+    .WithTemplate("template.xlsx")
+    .BuildAndFill(data, new JxlsOutputFile("output.xlsx"));
 ```
 
-### 2. Conditional Formatting / Sections (`jx:if`)
-
-```
-jx:if(condition="emp.Payment > 2000", lastCell="C4", areas=["A4:C4", "A5:C5"])
-```
-
-### 3. Dynamic Grids (`jx:grid`)
-
-```
-jx:grid(lastCell="A2", headers="headers", data="rows", areas=["A1:A1", "A2:A2"])
-```
-
-### 4. Simple Export without a Template (`SimpleExporter`)
+### Quick Grid Export (No Template File Needed)
 
 ```csharp
-using Jxls.Npoi.Simple;
+using Jxls.Template;
 
-var headers = new[] { "Name", "Department", "Salary" };
-new SimpleExporter().GridExport(headers, employees, "Name, Department, Salary", outputStream);
+var headers = new List<string> { "Name", "Payment", "Bonus" };
+using var output = File.Create("export.xlsx");
+SimpleExporter.GridExport(headers, employees, "Name,Payment,Bonus", output);
 ```
+
+---
+
+## Supported Template Commands
+
+| Command | Purpose | Example |
+| :--- | :--- | :--- |
+| `jx:area` | Defines root template area | `jx:area(lastCell="D4")` |
+| `jx:each` | Iterates collections (rows, columns, multi-sheet, grouping, sorting, filtering) | `jx:each(items="emps" var="e" lastCell="D3" select="e.Active" orderBy="e.Name ASC")` |
+| `jx:if` | Conditional rendering with optional `else` area | `jx:if(condition="e.Payment >= 2000" lastCell="C3" areas=["A3:C3","A4:C4"])` |
+| `jx:grid` | Dynamic headers + rows grid | `jx:grid(headers="headers" data="rows" props="Name,Payment" lastCell="A2")` |
+| `jx:mergeCells` | Dynamic cell merging | `jx:mergeCells(lastCell="C2" cols="3")` |
+| `jx:image` | Embeds PNG/JPEG/EMF/WMF images from `byte[]` | `jx:image(src="logo" imageType="PNG" lastCell="B4")` |
+| `jx:autoRowHeight` | Auto-adjusts row height | `jx:autoRowHeight(lastCell="D3")` |
+| `jx:updateCell` | Custom cell transformation hook (`ICellDataUpdater`) | `jx:updateCell(updater="myUpdater" lastCell="B3")` |
+
+---
+
+## Building & Testing
+
+```bash
+dotnet build Jxls.Net.sln --configuration Release
+dotnet test Jxls.Net.sln --configuration Release
+```
+
+---
 
 ## Attribution & License
 
-Jxls.Net is a C# / .NET port derived from [jxlsteam/jxls](https://github.com/jxlsteam/jxls).
+**Jxls.Net** is a C# / .NET port derived from [jxlsteam/jxls](https://github.com/jxlsteam/jxls).
 Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for details.

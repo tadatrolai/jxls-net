@@ -1,0 +1,120 @@
+# Jxls.Net — LLM & AI Coding Agent Reference
+
+> **Jxls.Net** is a C# / .NET port of [jxlsteam/jxls](https://github.com/jxlsteam/jxls) 3.x for declarative Excel template-based report generation using Excel cell comments (`jx:area`, `jx:each`, `jx:if`, `jx:grid`, `jx:mergeCells`, `jx:image`, `jx:autoRowHeight`, `jx:updateCell`) and automatic Excel formula expansion (`SUM`, `AVERAGE`, etc.).
+> Powered by **NPOI 2.8.1** (`.xlsx`, `.xls`, `SXSSF` streaming) and **DynamicExpresso.Core** (sandboxed, thread-safe `${...}` expression evaluation).
+> Multi-targeted for **`netstandard2.0`** and **`net8.0`**. Licensed under **Apache-2.0**.
+
+- Repository: https://github.com/tadatrolai/jxls-net
+- NuGet (`Jxls.Npoi`, includes `Jxls.Core`): https://www.nuget.org/packages/Jxls.Npoi
+- NuGet (`Jxls.Core`): https://www.nuget.org/packages/Jxls.Core
+
+---
+
+## Installation
+
+```bash
+dotnet add package Jxls.Npoi
+```
+
+---
+
+## Minimal Quickstart (C#)
+
+```csharp
+using System.Collections.Generic;
+using Jxls.Builder;
+using Jxls.Transform.Npoi;
+
+var data = new Dictionary<string, object?>
+{
+    ["employees"] = new[]
+    {
+        new { Name = "Alice", Payment = 3000m, Bonus = 0.15m },
+        new { Name = "Bob",   Payment = 2500m, Bonus = 0.10m }
+    }
+};
+
+JxlsNpoiTemplateFillerBuilder.NewInstance()
+    .WithTemplate("template.xlsx")
+    .BuildAndFill(data, new JxlsOutputFile("output.xlsx"));
+```
+
+### In-Memory Stream Output (`JxlsOutputStream`)
+
+```csharp
+using var templateStream = File.OpenRead("template.xlsx");
+using var outputStream = new MemoryStream();
+
+JxlsNpoiTemplateFillerBuilder.NewInstance()
+    .WithTemplate(templateStream)
+    .BuildAndFill(data, new JxlsOutputStream(outputStream));
+
+byte[] xlsxBytes = outputStream.ToArray();
+```
+
+### Zero-Template Quick Export (`SimpleExporter`)
+
+```csharp
+using Jxls.Template;
+
+var headers = new List<string> { "Name", "Payment", "Bonus" };
+using var output = File.Create("simple_export.xlsx");
+SimpleExporter.GridExport(headers, employees, "Name,Payment,Bonus", output);
+```
+
+---
+
+## Excel Template Syntax (Cell Comments)
+
+Place JXLS commands inside **Excel cell comments** (notes) on the top-left cell of each area.
+
+| Command | Required Attributes | Optional Attributes | Example |
+| :--- | :--- | :--- | :--- |
+| `jx:area` | `lastCell` | — | `jx:area(lastCell="D4")` |
+| `jx:each` | `items`, `var`, `lastCell` | `varIndex`, `direction` (`DOWN`/`RIGHT`), `select`, `orderBy`, `groupBy`, `groupOrder` (`ASC`/`DESC`), `multisheet`, `cellRefGenerator` | `jx:each(items="employees" var="emp" lastCell="D3" orderBy="emp.Name ASC")` |
+| `jx:if` | `condition`, `lastCell` | `areas=["A3:C3","A4:C4"]` (ifArea, elseArea) | `jx:if(condition="emp.Payment >= 2000" lastCell="C3" areas=["A3:C3","A4:C4"])` |
+| `jx:grid` | `headers`, `data`, `lastCell` | `props`, `formatCells` | `jx:grid(headers="headers" data="employees" props="Name,Payment" lastCell="A2")` |
+| `jx:mergeCells` | `lastCell` | `cols`, `rows`, `minCols`, `minRows` | `jx:mergeCells(lastCell="C2" cols="3")` |
+| `jx:image` | `src`, `lastCell` | `imageType` (`PNG`/`JPEG`/`EMF`/`WMF`/`PICT`/`DIB`) | `jx:image(src="logoBytes" imageType="PNG" lastCell="B4")` |
+| `jx:autoRowHeight` | `lastCell` | — | `jx:autoRowHeight(lastCell="D3")` |
+| `jx:updateCell` | `updater`, `lastCell` | — | `jx:updateCell(updater="myUpdater" lastCell="B3")` |
+
+---
+
+## Expression Language (`${...}`)
+
+- Supports **POCOs**, **`IDictionary<string, object?>`**, **`ExpandoObject`**, nested properties (`${emp.Department.Name}`), arithmetic (`${emp.Payment * (1 + emp.Bonus)}`), ternary (`${emp.Active ? "Yes" : "No"}`), and `empty(x)`.
+- **Case-insensitive property lookup**: Java-style camelCase templates (`${emp.name}`) automatically resolve C# PascalCase properties (`Employee.Name`).
+- **Sandboxed & Thread-Safe**: Blocks `System.Diagnostics`, `System.IO`, `System.Reflection`, `System.Environment`, `typeof`, `GetType`, etc.
+
+---
+
+## Excel Formula Expansion
+
+- Standard Excel formulas (e.g. `=SUM(B3)`) inside a `jx:area` are automatically rewritten when `jx:each` expands rows/columns (e.g. `=SUM(B3:B7)`).
+- Switch formula processor via `.WithFormulaProcessor(new FastFormulaProcessor())` (faster for simple templates) or `.WithFormulaProcessor(new StandardFormulaProcessor())` (default, full cross-sheet support).
+
+---
+
+## Streaming & Multi-Sheet Options
+
+```csharp
+JxlsNpoiTemplateFillerBuilder.NewInstance()
+    .WithTemplate("template.xlsx")
+    .WithStreaming(JxlsStreaming.StreamingOn)          // Uses NPOI SXSSFWorkbook for large datasets
+    .WithKeepTemplateSheet(KeepTemplateSheet.Delete)   // Delete | Hide | Keep (for multisheet)
+    .WithRecalculateFormulasOnOpening(true)
+    .BuildAndFill(data, new JxlsOutputFile("large_report.xlsx"));
+```
+
+---
+
+## Key Namespaces
+
+- `Jxls.Transform.Npoi`: `JxlsNpoiTemplateFillerBuilder`, `NpoiTransformer`, `NpoiTransformerFactory`, `WritableHyperlink`
+- `Jxls.Builder`: `JxlsOutputFile`, `JxlsOutputStream`, `JxlsStreaming`, `KeepTemplateSheet`
+- `Jxls.Formula`: `StandardFormulaProcessor`, `FastFormulaProcessor`
+- `Jxls.Command`: `EachCommand`, `IfCommand`, `GridCommand`, `UpdateCellCommand`, `ICellDataUpdater`
+- `Jxls.Command.Npoi`: `MergeCellsCommand`, `AreaColumnMergeCommand`, `AutoRowHeightCommand`, `ImageCommand`
+- `Jxls.Template`: `SimpleExporter`
+- `Jxls.Common`: `CellRef`, `AreaRef`, `CellData`, `ImageType`, `GroupData`
