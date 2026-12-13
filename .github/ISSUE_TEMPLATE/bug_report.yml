@@ -1,0 +1,26 @@
+name: Bug Report
+description: Report a bug in Jxls.Core, Jxls.Npoi, or Jxls.Extensions.DependencyInjection
+title: "[Bug]: "
+labels: [ "bug" ]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear description of what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps / Template Setup
+      description: Share the template comment syntax (e.g. jx:each, jx:if) and C# code.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Package Version & Target Framework
+      placeholder: e.g. Jxls.Npoi 3.0.1, net8.0
+    validations:
+      required: true

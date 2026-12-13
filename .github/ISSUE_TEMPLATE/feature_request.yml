@@ -1,0 +1,17 @@
+name: Feature Request
+description: Suggest a new feature or JXLS Java parity improvement
+title: "[Feature]: "
+labels: [ "enhancement" ]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: Describe the feature or upstream JXLS behavior you need.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Proposed API / Template Usage
+      description: Show how you expect to use it in C# or Excel templates.

@@ -52,6 +52,7 @@ jobs:
         run: |
           dotnet pack src/Jxls.Core/Jxls.Core.csproj --configuration Release --no-build --output ./artifacts /p:Version=${{ steps.ver.outputs.version }}
           dotnet pack src/Jxls.Npoi/Jxls.Npoi.csproj --configuration Release --no-build --output ./artifacts /p:Version=${{ steps.ver.outputs.version }}
+          dotnet pack src/Jxls.Extensions.DependencyInjection/Jxls.Extensions.DependencyInjection.csproj --configuration Release --no-build --output ./artifacts /p:Version=${{ steps.ver.outputs.version }}
 
       - name: NuGet Login (Trusted Publishing OIDC)
         id: login

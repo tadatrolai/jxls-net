@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Jxls.Core\Jxls.Core.csproj" />
+    <ProjectReference Include="..\..\src\Jxls.Npoi\Jxls.Npoi.csproj" />
+  </ItemGroup>
+</Project>

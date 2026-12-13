@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <RootNamespace>Jxls.Extensions.DependencyInjection</RootNamespace>
+    <AssemblyName>Jxls.Extensions.DependencyInjection</AssemblyName>
+    <PackageId>Jxls.Extensions.DependencyInjection</PackageId>
+    <Description>Microsoft.Extensions.DependencyInjection integration for Jxls.Net (Jxls.Npoi).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jxls.Npoi\Jxls.Npoi.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.2" />
+  </ItemGroup>
+</Project>
