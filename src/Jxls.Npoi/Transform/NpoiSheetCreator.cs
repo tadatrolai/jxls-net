@@ -84,6 +84,16 @@ namespace Jxls.Transform.Npoi
             dest.RepeatingColumns = src.RepeatingColumns;
             dest.RepeatingRows = src.RepeatingRows;
 
+            // Preserve Freeze Pane state (jxlsteam/jxls#420)
+            if (src.PaneInformation is { } pane && (pane.VerticalSplitPosition > 0 || pane.HorizontalSplitPosition > 0))
+            {
+                dest.CreateFreezePane(
+                    pane.VerticalSplitPosition,
+                    pane.HorizontalSplitPosition,
+                    pane.VerticalSplitLeftColumn,
+                    pane.HorizontalSplitTopRow);
+            }
+
             CopyHeaderOrFooter(src.Header, dest.Header);
             CopyHeaderOrFooter(src.Footer, dest.Footer);
 

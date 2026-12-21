@@ -537,6 +537,30 @@ namespace Jxls.Transform.Npoi
                             table.GetCTTable().@ref = $"{areaRef.FirstCellRef.ToString(true)}:{areaRef.LastCellRef.ToString(true)}";
                         }
                     }
+
+                    // Adjust Pivot Table source range when expanding rows (jxlsteam/jxls#419)
+                    try
+                    {
+                        foreach (var pivotTable in xssfSheet.GetPivotTables())
+                        {
+                            var wsSource = pivotTable.GetPivotCacheDefinition()?.GetCTPivotCacheDefinition()?.cacheSource?.worksheetSource;
+                            if (wsSource == null || string.IsNullOrEmpty(wsSource.@ref))
+                            {
+                                continue;
+                            }
+                            string pivotSheet = string.IsNullOrEmpty(wsSource.sheet) ? refCell.SheetName : wsSource.sheet;
+                            var sourceArea = new AreaRef($"{pivotSheet}!{wsSource.@ref}");
+                            if (sourceArea.Contains(refCell))
+                            {
+                                sourceArea.LastCellRef.Row = refCell.Row + size.Height - 1;
+                                wsSource.@ref = $"{sourceArea.FirstCellRef.ToString(true)}:{sourceArea.LastCellRef.ToString(true)}";
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warn(ex, $"Unable to adjust pivot table source range on sheet '{refCell.SheetName}'");
+                    }
                 }
                 else
                 {

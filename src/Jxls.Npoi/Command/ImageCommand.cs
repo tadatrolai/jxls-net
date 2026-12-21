@@ -112,9 +112,42 @@ namespace Jxls.Command.Npoi
             if (imgBytes != null)
             {
                 var transformer = (NpoiTransformer)GetTransformer()!;
+                PreserveCellStyles(transformer, _area.AreaRef, new AreaRef(cellRef, _area.Size));
                 AddImage(transformer.Workbook, imageAnchorArea, imgBytes, ImageType, ScaleXValue, ScaleYValue);
             }
             return _area.Size;
+        }
+
+        private static void PreserveCellStyles(NpoiTransformer transformer, AreaRef srcArea, AreaRef targetArea)
+        {
+            if (srcArea.SheetName == null || targetArea.SheetName == null)
+            {
+                return;
+            }
+            ISheet? targetSheet = transformer.Workbook.GetSheet(targetArea.SheetName);
+            if (targetSheet == null)
+            {
+                return;
+            }
+            int height = Math.Max(1, targetArea.LastCellRef.Row - targetArea.FirstCellRef.Row + 1);
+            int width = Math.Max(1, targetArea.LastCellRef.Col - targetArea.FirstCellRef.Col + 1);
+            for (int r = 0; r < height; r++)
+            {
+                for (int c = 0; c < width; c++)
+                {
+                    var srcCellRef = new CellRef(srcArea.SheetName, srcArea.FirstCellRef.Row + r, srcArea.FirstCellRef.Col + c);
+                    ICellStyle? srcStyle = transformer.GetCellStyle(srcCellRef);
+                    if (srcStyle == null)
+                    {
+                        continue;
+                    }
+                    int destRowIdx = targetArea.FirstCellRef.Row + r;
+                    int destColIdx = targetArea.FirstCellRef.Col + c;
+                    IRow destRow = targetSheet.GetRow(destRowIdx) ?? targetSheet.CreateRow(destRowIdx);
+                    ICell destCell = destRow.GetCell(destColIdx) ?? destRow.CreateCell(destColIdx);
+                    destCell.CellStyle = srcStyle;
+                }
+            }
         }
 
         private static void AddImage(IWorkbook workbook, AreaRef areaRef, byte[] imageBytes, ImageType imageType, double? scaleX, double? scaleY)
