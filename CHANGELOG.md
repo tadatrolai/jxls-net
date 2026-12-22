@@ -5,6 +5,23 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0] - 2026-12-22
+
+### Performance
+- **Cached compiled `DynamicExpresso` lambdas** and normalized expressions in `DynamicExpressoEvaluator` (thread-safe, bounded `ConcurrentDictionary`, max 4,096 entries):
+  - `FillStreamingSxssf` (50,000 rows): **22,866.0 ms → 768.76 ms (29.7x faster)**, **3,921.10 MB → 548.63 MB (-86.0% RAM)**.
+  - `FillStandardXlsx` (50,000 rows): **21,942.0 ms → 1,148.42 ms (19.1x faster)**, **4,077.43 MB → 705.73 MB (-82.7% RAM)**.
+  - `FillStandardXlsx` (1,000 rows): **537.9 ms → 86.74 ms (6.2x faster)**, **82.81 MB → 15.41 MB (-81.4% RAM)**.
+  - Closes [#2](https://github.com/tadatrolai/jxls-net/issues/2).
+
+### Added
+- **Direct JSON data binding** (`JsonContextExtensions`: `ToJxlsValue`, `ParseJsonObject`, `ParseJsonArray`, `PutJson` for strings and streams) with case-insensitive lookup. Zero extra dependencies on `net8.0`; conditional `System.Text.Json 8.0.5` on `netstandard2.0`.
+- **GitHub Pages documentation site** (`docs/`) with `sitemap.xml`, `robots.txt`, and structured JSON-LD metadata at https://tadatrolai.github.io/jxls-net/.
+- Real **BenchmarkDotNet v0.14.0** comparison table in `README.md` and docs site.
+
+### Fixed
+- Fixed duplicate default cell comment anchor (`A1`) in `TemplateFillBenchmarks.Setup()`.
+
 ## [3.1.0] - 2026-12-21
 
 ### Added
