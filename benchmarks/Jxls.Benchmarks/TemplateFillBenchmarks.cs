@@ -16,7 +16,7 @@ public class TemplateFillBenchmarks
     private byte[] _templateBytes = null!;
     private List<RowItem> _rows = null!;
 
-    [Params(1_000, 10_000)]
+    [Params(1_000, 10_000, 50_000)]
     public int RowCount { get; set; }
 
     [GlobalSetup]
@@ -73,7 +73,7 @@ public class TemplateFillBenchmarks
         using var output = new MemoryStream();
         JxlsNpoiTemplateFillerBuilder.NewInstance()
             .WithTemplate(template)
-            .WithStreaming(JxlsStreaming.StreamingWithAutoDetect)
+            .WithStreaming(JxlsStreaming.StreamingOn)
             .Build()
             .Fill(new Dictionary<string, object?> { ["rows"] = _rows }, new JxlsOutputStream(output));
     }
