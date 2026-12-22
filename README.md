@@ -86,6 +86,35 @@ SimpleExporter.GridExport(headers, employees, "Name,Payment,Bonus", output);
 
 ---
 
+## Benchmarks
+
+Measured with **BenchmarkDotNet v0.14.0** (`IterationCount=3, LaunchCount=1, WarmupCount=1`) on **.NET 8.0.15** (X64 RyuJIT AVX2), Intel Core i7-10700 (2.90GHz, 8 cores / 16 threads), Windows 11. Source: [`benchmarks/Jxls.Benchmarks/TemplateFillBenchmarks.cs`](benchmarks/Jxls.Benchmarks/TemplateFillBenchmarks.cs) (3 columns per row via `jx:each` over POCOs).
+
+| Method             | RowCount | Mean        | StdDev    | Ratio | Allocated  | Alloc Ratio |
+|------------------- |--------- |------------:|----------:|------:|-----------:|------------:|
+| FillStandardXlsx   | 1000     |    537.9 ms |  41.39 ms |  1.00 |   82.81 MB |        1.00 |
+| FillStreamingSxssf | 1000     |    574.0 ms |  48.49 ms |  1.07 |   82.68 MB |        1.00 |
+| FillStandardXlsx   | 10000    |  4,411.2 ms |  70.58 ms |  1.00 |   815.8 MB |        1.00 |
+| FillStreamingSxssf | 10000    |  4,300.9 ms |  55.80 ms |  0.98 |  787.52 MB |        0.97 |
+| FillStandardXlsx   | 50000    | 21,942.0 ms | 310.04 ms |  1.00 | 4077.43 MB |        1.00 |
+| FillStreamingSxssf | 50000    | 22,866.0 ms | 227.66 ms |  1.04 |  3921.1 MB |        0.96 |
+
+> **Reproduce locally:**
+> ```bash
+> cd benchmarks/Jxls.Benchmarks
+> dotnet run -c Release -- --filter *TemplateFillBenchmarks* --job short
+> ```
+
+---
+
+## Documentation
+
+- **Docs Site:** [tadatrolai.github.io/jxls-net](https://tadatrolai.github.io/jxls-net/)
+- **AI / LLM Reference:** [`llms.txt`](llms.txt)
+- **Changelog:** [`CHANGELOG.md`](CHANGELOG.md)
+
+---
+
 ## Building & Testing
 
 ```bash

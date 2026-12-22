@@ -36,7 +36,9 @@ public class TemplateFillBenchmarks
 
         var h0 = sheet.CreateRow(0).CreateCell(0);
         h0.SetCellValue("Id");
-        var c1 = drawing.CreateCellComment(factory.CreateClientAnchor());
+        var anchor1 = factory.CreateClientAnchor();
+        anchor1.Col1 = 0; anchor1.Row1 = 0; anchor1.Col2 = 2; anchor1.Row2 = 1;
+        var c1 = drawing.CreateCellComment(anchor1);
         c1.String = factory.CreateRichTextString("jx:area(lastCell=\"C2\")");
         h0.CellComment = c1;
         sheet.GetRow(0).CreateCell(1).SetCellValue("Name");
@@ -45,7 +47,9 @@ public class TemplateFillBenchmarks
         var r1 = sheet.CreateRow(1);
         var d0 = r1.CreateCell(0);
         d0.SetCellValue("${r.Id}");
-        var c2 = drawing.CreateCellComment(factory.CreateClientAnchor());
+        var anchor2 = factory.CreateClientAnchor();
+        anchor2.Col1 = 0; anchor2.Row1 = 1; anchor2.Col2 = 2; anchor2.Row2 = 2;
+        var c2 = drawing.CreateCellComment(anchor2);
         c2.String = factory.CreateRichTextString("jx:each(items=\"rows\" var=\"r\" lastCell=\"C2\")");
         d0.CellComment = c2;
         r1.CreateCell(1).SetCellValue("${r.Name}");

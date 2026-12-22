@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JXLS cho C# / .NET — Jxls.Net (Jxls.Npoi) Excel Template Reporting</title>
+  <meta name="description" content="Jxls.Net (Jxls.Core &amp; Jxls.Npoi) là bản port C#/.NET của Java JXLS 3.x trên nền NPOI. Xuất báo cáo Excel từ file mẫu .xlsx/.xls bằng comment jx:area, jx:each, jx:if và tự động mở rộng công thức SUM/AVERAGE." />
+  <meta name="keywords" content="jxls cho c#, jxls c#, jxls .net, Jxls.Npoi, Jxls.Core, Jxls.Net, xuất excel template c#, excel report dotnet, npoi template engine" />
+  <link rel="canonical" href="https://tadatrolai.github.io/jxls-net/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="JXLS cho C# / .NET — Jxls.Net (Jxls.Npoi)" />
+  <meta property="og:description" content="Bản port C#/.NET mã nguồn mở (Apache-2.0) của Java JXLS 3.x trên nền NPOI. Hỗ trợ .NET Standard 2.0 &amp; .NET 8+, SXSSF streaming." />
+  <meta property="og:url" content="https://tadatrolai.github.io/jxls-net/" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="JXLS cho C# / .NET — Jxls.Net (Jxls.Npoi)" />
+  <meta name="twitter:description" content="Declarative Excel template reporting for C# / .NET powered by NPOI." />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "Jxls.Net",
+    "alternateName": ["Jxls.Npoi", "Jxls.Core", "JXLS for C#"],
+    "description": "C# / .NET port of Java JXLS 3.x for declarative Excel template-based report generation powered by NPOI.",
+    "url": "https://tadatrolai.github.io/jxls-net/",
+    "codeRepository": "https://github.com/tadatrolai/jxls-net",
+    "programmingLanguage": "C#",
+    "runtimePlatform": ".NET Standard 2.0, .NET 8+",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "version": "3.1.0",
+    "author": {
+      "@type": "Person",
+      "name": "tadatrolai",
+      "url": "https://github.com/tadatrolai"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121a30;
+      --border: #243154;
+      --text: #e6ecf8;
+      --muted: #9eb0d1;
+      --accent: #4f9cff;
+      --accent-2: #2dd4bf;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 920px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 2rem;
+      margin-bottom: 2rem;
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    h1 { font-size: clamp(1.85rem, 4vw, 2.5rem); margin: 0.25rem 0 0.75rem; line-height: 1.2; }
+    .lead { color: var(--muted); font-size: 1.08rem; margin: 0 0 1.25rem; }
+    .cta { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+    .btn {
+      display: inline-block;
+      padding: 0.6rem 1.1rem;
+      border-radius: 8px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #071022; }
+    .btn:hover { text-decoration: none; opacity: 0.92; }
+    section { margin: 2.25rem 0; }
+    h2 { font-size: 1.4rem; margin: 0 0 0.75rem; color: #fff; }
+    pre {
+      background: #070b16;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+      overflow-x: auto;
+      font-size: 0.9rem;
+    }
+    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--accent-2); }
+    pre code { color: #d9e6ff; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+    }
+    .card h3 { margin: 0 0 0.35rem; font-size: 1.02rem; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.94rem; }
+    th, td { border: 1px solid var(--border); padding: 0.6rem 0.75rem; text-align: left; }
+    th { background: var(--surface); }
+    footer {
+      margin-top: 3rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <div class="badge-row">
+        <span class="badge">v3.1.0</span>
+        <span class="badge">Apache-2.0</span>
+        <span class="badge">.NET Standard 2.0 &amp; .NET 8+</span>
+        <span class="badge">NPOI 2.8.1</span>
+      </div>
+      <h1>JXLS cho C# / .NET — Jxls.Net (Jxls.Npoi)</h1>
+      <p class="lead">
+        Bản port C# / .NET của <strong>Java JXLS 3.x</strong> giúp xuất báo cáo Excel (<code>.xlsx</code>, <code>.xls</code>) trực tiếp từ file template bằng comment <code>jx:area</code>, <code>jx:each</code>, <code>jx:if</code>, <code>jx:grid</code>, <code>jx:image</code> — tự động mở rộng công thức Excel như <code>=SUM(B3)</code> → <code>=SUM(B3:B102)</code>.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/tadatrolai/jxls-net">GitHub Repository</a>
+        <a class="btn" href="https://www.nuget.org/packages/Jxls.Npoi">NuGet: Jxls.Npoi</a>
+        <a class="btn" href="https://www.nuget.org/packages/Jxls.Core">NuGet: Jxls.Core</a>
+        <a class="btn" href="https://github.com/tadatrolai/jxls-net/releases/tag/v3.1.0">Release v3.1.0</a>
+      </div>
+    </header>
+
+    <section id="install">
+      <h2>Cài đặt nhanh (Quickstart)</h2>
+      <pre><code>dotnet add package Jxls.Npoi</code></pre>
+      <p>Gói <code>Jxls.Npoi</code> đã tự động kèm <code>Jxls.Core</code>.</p>
+      <pre><code>using System.Collections.Generic;
+using Jxls.Builder;
+using Jxls.Transform.Npoi;
+
+var data = new Dictionary&lt;string, object?&gt;
+{
+    ["employees"] = new[]
+    {
+        new { Name = "Alice", Payment = 3000m, Bonus = 450m },
+        new { Name = "Bob",   Payment = 2500m, Bonus = 250m }
+    }
+};
+
+JxlsNpoiTemplateFillerBuilder.NewInstance()
+    .WithTemplate("template.xlsx")
+    .BuildAndFill(data, new JxlsOutputFile("output.xlsx"));</code></pre>
+    </section>
+
+    <section id="features">
+      <h2>Tính năng chính</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Tương thích cú pháp Java JXLS 3.x</h3>
+          <p>Hỗ trợ <code>jx:area</code>, <code>jx:each</code> (<code>select</code>, <code>orderBy</code>, <code>groupBy</code>, <code>direction="RIGHT"</code>, <code>multisheet</code>), <code>jx:if</code>, <code>jx:grid</code>, <code>jx:image</code>, <code>jx:mergeCells</code>, <code>jx:autoRowHeight</code>, <code>jx:updateCell</code>.</p>
+        </div>
+        <div class="card">
+          <h3>Tự động mở rộng công thức Excel</h3>
+          <p>Công thức <code>=SUM(B3)</code>, <code>=AVERAGE(...)</code> tự động biến đổi theo số dòng/cột dữ liệu thực tế với <code>StandardFormulaProcessor</code> và <code>FastFormulaProcessor</code>.</p>
+        </div>
+        <div class="card">
+          <h3>Hỗ trợ dữ liệu lớn (SXSSF Streaming)</h3>
+          <p>Chạy trên NPOI 2.8.1 với tùy chọn <code>JxlsStreaming.StreamingOn</code> giúp giảm áp lực bộ nhớ khi xuất báo cáo hàng chục nghìn dòng.</p>
+        </div>
+        <div class="card">
+          <h3>Mới trên v3.1.0</h3>
+          <p>Đã port các bản sửa lỗi cộng đồng JXLS: giữ nguyên Freeze Pane (<code>#420</code>), giữ nguyên <code>cellStyle</code> cho <code>jx:image</code> (<code>#317</code>), và cập nhật vùng dữ liệu Pivot Table (<code>#419</code>).</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="commands">
+      <h2>Bảng lệnh Template hỗ trợ</h2>
+      <table>
+        <thead>
+          <tr><th>Lệnh</th><th>Công dụng</th><th>Ví dụ</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>jx:area</code></td><td>Xác định vùng xử lý gốc</td><td><code>jx:area(lastCell="D4")</code></td></tr>
+          <tr><td><code>jx:each</code></td><td>Lặp danh sách theo dòng/cột/nhiều sheet</td><td><code>jx:each(items="emps" var="e" lastCell="D3")</code></td></tr>
+          <tr><td><code>jx:if</code></td><td>Hiển thị theo điều kiện (hỗ trợ else)</td><td><code>jx:if(condition="e.Payment &gt;= 2000" lastCell="C3" areas=["A3:C3","A4:C4"])</code></td></tr>
+          <tr><td><code>jx:grid</code></td><td>Xuất bảng động từ headers + rows</td><td><code>jx:grid(headers="headers" data="rows" props="Name,Payment" lastCell="A2")</code></td></tr>
+          <tr><td><code>jx:image</code></td><td>Nhúng ảnh PNG/JPEG/EMF/WMF từ <code>byte[]</code></td><td><code>jx:image(src="logo" imageType="PNG" lastCell="B4")</code></td></tr>
+          <tr><td><code>jx:mergeCells</code></td><td>Gộp ô động</td><td><code>jx:mergeCells(lastCell="C2" cols="3")</code></td></tr>
+          <tr><td><code>jx:autoRowHeight</code></td><td>Tự động giãn chiều cao dòng</td><td><code>jx:autoRowHeight(lastCell="D3")</code></td></tr>
+          <tr><td><code>jx:updateCell</code></td><td>Hook tùy biến cell bằng C#</td><td><code>jx:updateCell(updater="myUpdater" lastCell="B3")</code></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="benchmarks">
+      <h2>Benchmark thực tế (BenchmarkDotNet v0.14.0)</h2>
+      <p>Đo trên .NET 8.0.15, Intel Core i7-10700 (Windows 11), mẫu 3 cột/dòng với <code>jx:each</code>:</p>
+      <table>
+        <thead>
+          <tr><th>Method</th><th>Rows</th><th>Mean</th><th>Allocated</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>FillStandardXlsx</code></td><td>1,000</td><td>537.9 ms</td><td>82.81 MB</td></tr>
+          <tr><td><code>FillStreamingSxssf</code></td><td>1,000</td><td>574.0 ms</td><td>82.68 MB</td></tr>
+          <tr><td><code>FillStandardXlsx</code></td><td>10,000</td><td>4,411.2 ms</td><td>815.80 MB</td></tr>
+          <tr><td><code>FillStreamingSxssf</code></td><td>10,000</td><td>4,300.9 ms</td><td>787.52 MB</td></tr>
+          <tr><td><code>FillStandardXlsx</code></td><td>50,000</td><td>21,942.0 ms</td><td>4,077.43 MB</td></tr>
+          <tr><td><code>FillStreamingSxssf</code></td><td>50,000</td><td>22,866.0 ms</td><td>3,921.10 MB</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="articles">
+      <h2>Tài liệu &amp; Bài viết hướng dẫn</h2>
+      <ul>
+        <li><a href="https://viblo.asia/p/jxls-cho-cnet-xuat-bao-cao-excel-tu-template-giong-het-java-jxls-voi-jxlsnpoi-OQJwzvKb4MP">Viblo (Tiếng Việt): JXLS cho C#/.NET — Xuất báo cáo Excel từ template giống hệt Java JXLS với Jxls.Npoi</a></li>
+        <li><a href="https://dev.to/tadatrolai/migrating-java-jxls-3x-excel-templates-to-net-with-jxlsnet-v310-4b3i">Dev.to (English): Migrating Java JXLS 3.x Excel Templates to .NET with Jxls.Net (v3.1.0)</a></li>
+        <li><a href="https://github.com/tadatrolai/jxls-net/blob/main/llms.txt">llms.txt — Tài liệu gọn cho AI / LLM Coding Agents</a></li>
+        <li><a href="https://github.com/tadatrolai/jxls-net/blob/main/CHANGELOG.md">CHANGELOG.md</a></li>
+      </ul>
+    </section>
+
+    <footer>
+      <p>
+        <strong>Jxls.Net</strong> là dự án mã nguồn mở (Apache-2.0) được port từ <a href="https://github.com/jxlsteam/jxls">jxlsteam/jxls</a>.
+        Mã nguồn tại <a href="https://github.com/tadatrolai/jxls-net">github.com/tadatrolai/jxls-net</a>.
+      </p>
+    </footer>
+  </main>
+</body>
+</html>
