@@ -95,6 +95,7 @@ data.PutJson("items", jsonArrayString);
 | `jx:image` | Embeds PNG/JPEG/EMF/WMF images from `byte[]` | `jx:image(src="logo" imageType="PNG" lastCell="B4")` |
 | `jx:autoRowHeight` | Auto-adjusts row height | `jx:autoRowHeight(lastCell="D3")` |
 | `jx:updateCell` | Custom cell transformation hook (`ICellDataUpdater`) | `jx:updateCell(updater="myUpdater" lastCell="B3")` |
+| `jx:pageBreak` | Dynamic horizontal/vertical print page breaks (optional `condition`) | `jx:pageBreak(type="row" condition="it.BreakAfter" lastCell="C3")` |
 
 ---
 

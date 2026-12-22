@@ -14,6 +14,7 @@ namespace Jxls.Transform.Npoi
             WithCommand(MergeCellsCommand.CommandName, typeof(MergeCellsCommand));
             WithCommand(AutoRowHeightCommand.CommandName, typeof(AutoRowHeightCommand));
             WithCommand(AreaColumnMergeCommand.CommandName, typeof(AreaColumnMergeCommand));
+            WithCommand(PageBreakCommand.CommandName, typeof(PageBreakCommand));
             WithSheetCreator(new NpoiSheetCreator());
         }
 
@@ -25,5 +26,11 @@ namespace Jxls.Transform.Npoi
 
         public JxlsNpoiTemplateFillerBuilder WithCellStyleGeneralEnsurer()
             => WithTemplatePreprocessor(new CellStyleGeneralEnsurer());
+
+        /// <summary>
+        /// Evaluates <c>${...}</c> expressions inside print headers and footers across all output sheets before saving.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithHeaderFooterEvaluation()
+            => WithPreWriteAction(new HeaderFooterPreWriteAction(ExpressionNotationBegin, ExpressionNotationEnd));
     }
 }
