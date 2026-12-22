@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Dynamic;
 using System.Text;
@@ -31,6 +32,14 @@ namespace Jxls.Expression
             "typeof("
         };
 
+        private const int MaxCacheEntries = 4096;
+
+        private static readonly ConcurrentDictionary<string, string> NormalizedCache =
+            new(StringComparer.Ordinal);
+
+        private static readonly ConcurrentDictionary<string, Lambda> CompiledLambdaCache =
+            new(StringComparer.Ordinal);
+
         private readonly string? _expression;
 
         public DynamicExpressoEvaluator() : this(null) { }
@@ -58,32 +67,77 @@ namespace Jxls.Expression
                 return null;
             }
 
-            string normalized = NormalizeExpression(expression);
-            ValidateSecurity(normalized);
+            if (!NormalizedCache.TryGetValue(expression, out string? normalized))
+            {
+                normalized = NormalizeExpression(expression);
+                ValidateSecurity(normalized);
+                if (NormalizedCache.Count < MaxCacheEntries)
+                {
+                    NormalizedCache.TryAdd(expression, normalized);
+                }
+            }
 
             try
             {
-                var interpreter = new Interpreter(InterpreterOptions.DefaultCaseInsensitive);
-                interpreter.EnableAssignment(AssignmentOperators.None);
-
-                // Register safe helper functions
-                interpreter.SetFunction("empty", (Func<object?, bool>)IsEmpty);
-
-                if (data != null)
+                // Fast path: no context variables
+                if (data == null || data.Count == 0)
                 {
-                    foreach (var kvp in data)
+                    if (!CompiledLambdaCache.TryGetValue(normalized, out var emptyLambda))
                     {
-                        if (string.IsNullOrWhiteSpace(kvp.Key))
+                        emptyLambda = CompileLambda(normalized, Array.Empty<Parameter>());
+                        if (CompiledLambdaCache.Count < MaxCacheEntries)
                         {
-                            continue;
+                            CompiledLambdaCache.TryAdd(normalized, emptyLambda);
                         }
-                        object? wrapped = WrapValue(kvp.Value);
-                        Type varType = wrapped?.GetType() ?? typeof(object);
-                        interpreter.SetVariable(kvp.Key, wrapped, varType);
+                    }
+                    return emptyLambda.Invoke();
+                }
+
+                // Collect & sort non-empty entries by key so cache keys are order-independent
+                var entries = new List<KeyValuePair<string, object?>>(data.Count);
+                foreach (var kvp in data)
+                {
+                    if (!string.IsNullOrWhiteSpace(kvp.Key))
+                    {
+                        entries.Add(new KeyValuePair<string, object?>(kvp.Key, WrapValue(kvp.Value)));
                     }
                 }
 
-                return interpreter.Eval(normalized);
+                if (entries.Count > 1)
+                {
+                    entries.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Key, b.Key));
+                }
+
+                var keyBuilder = new StringBuilder(normalized.Length + entries.Count * 32);
+                keyBuilder.Append(normalized);
+                var args = new object?[entries.Count];
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    var val = entries[i].Value;
+                    args[i] = val;
+                    keyBuilder.Append('|');
+                    keyBuilder.Append(entries[i].Key.ToLowerInvariant());
+                    keyBuilder.Append(':');
+                    keyBuilder.Append(val?.GetType().FullName ?? "System.Object");
+                }
+
+                string cacheKey = keyBuilder.ToString();
+                if (!CompiledLambdaCache.TryGetValue(cacheKey, out var lambda))
+                {
+                    var parameters = new Parameter[entries.Count];
+                    for (int i = 0; i < entries.Count; i++)
+                    {
+                        parameters[i] = new Parameter(entries[i].Key, args[i]?.GetType() ?? typeof(object));
+                    }
+
+                    lambda = CompileLambda(normalized, parameters);
+                    if (CompiledLambdaCache.Count < MaxCacheEntries)
+                    {
+                        CompiledLambdaCache.TryAdd(cacheKey, lambda);
+                    }
+                }
+
+                return lambda.Invoke(args);
             }
             catch (EvaluationException)
             {
@@ -93,6 +147,14 @@ namespace Jxls.Expression
             {
                 throw new EvaluationException($"Failed to evaluate expression '{expression}': {ex.Message}", ex);
             }
+        }
+
+        private static Lambda CompileLambda(string normalizedExpression, Parameter[] parameters)
+        {
+            var interpreter = new Interpreter(InterpreterOptions.DefaultCaseInsensitive);
+            interpreter.EnableAssignment(AssignmentOperators.None);
+            interpreter.SetFunction("empty", (Func<object?, bool>)IsEmpty);
+            return interpreter.Parse(normalizedExpression, parameters);
         }
 
         public bool IsConditionTrue(IContext context)

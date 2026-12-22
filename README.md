@@ -69,6 +69,18 @@ using var output = File.Create("export.xlsx");
 SimpleExporter.GridExport(headers, employees, "Name,Payment,Bonus", output);
 ```
 
+### Direct JSON Data Binding
+
+```csharp
+using Jxls.Common;
+
+var data = JsonContextExtensions.ParseJsonObject(jsonString);
+// Or attach a JSON array/stream to an existing context:
+data.PutJson("items", jsonArrayString);
+```
+
+*(Formula recalculation before saving is enabled by default via `WithRecalculateFormulasBeforeSaving(true)`.)*
+
 ---
 
 ## Supported Template Commands
@@ -90,14 +102,14 @@ SimpleExporter.GridExport(headers, employees, "Name,Payment,Bonus", output);
 
 Measured with **BenchmarkDotNet v0.14.0** (`IterationCount=3, LaunchCount=1, WarmupCount=1`) on **.NET 8.0.15** (X64 RyuJIT AVX2), Intel Core i7-10700 (2.90GHz, 8 cores / 16 threads), Windows 11. Source: [`benchmarks/Jxls.Benchmarks/TemplateFillBenchmarks.cs`](benchmarks/Jxls.Benchmarks/TemplateFillBenchmarks.cs) (3 columns per row via `jx:each` over POCOs).
 
-| Method             | RowCount | Mean        | StdDev    | Ratio | Allocated  | Alloc Ratio |
-|------------------- |--------- |------------:|----------:|------:|-----------:|------------:|
-| FillStandardXlsx   | 1000     |    537.9 ms |  41.39 ms |  1.00 |   82.81 MB |        1.00 |
-| FillStreamingSxssf | 1000     |    574.0 ms |  48.49 ms |  1.07 |   82.68 MB |        1.00 |
-| FillStandardXlsx   | 10000    |  4,411.2 ms |  70.58 ms |  1.00 |   815.8 MB |        1.00 |
-| FillStreamingSxssf | 10000    |  4,300.9 ms |  55.80 ms |  0.98 |  787.52 MB |        0.97 |
-| FillStandardXlsx   | 50000    | 21,942.0 ms | 310.04 ms |  1.00 | 4077.43 MB |        1.00 |
-| FillStreamingSxssf | 50000    | 22,866.0 ms | 227.66 ms |  1.04 |  3921.1 MB |        0.96 |
+| Method             | RowCount | Mean        | StdDev     | Allocated | Alloc Ratio | vs. v3.1.0 |
+|------------------- |--------- |------------:|-----------:|----------:|------------:|-----------:|
+| FillStandardXlsx   | 1000     |    86.74 ms |  20.166 ms |  15.41 MB |        1.00 | **6.2x faster, -81% RAM** |
+| FillStreamingSxssf | 1000     |    61.15 ms |   2.837 ms |  15.08 MB |        0.98 | **9.4x faster, -82% RAM** |
+| FillStandardXlsx   | 10000    |   546.62 ms | 127.030 ms | 141.62 MB |        1.00 | **8.1x faster, -83% RAM** |
+| FillStreamingSxssf | 10000    |   306.53 ms | 109.989 ms | 113.16 MB |        0.80 | **14.0x faster, -86% RAM** |
+| FillStandardXlsx   | 50000    | 1,148.42 ms | 107.335 ms | 705.73 MB |        1.00 | **19.1x faster, -83% RAM** |
+| FillStreamingSxssf | 50000    |   768.76 ms | 148.897 ms | 548.63 MB |        0.78 | **29.7x faster, -86% RAM** |
 
 > **Reproduce locally:**
 > ```bash

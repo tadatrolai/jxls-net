@@ -206,18 +206,18 @@ JxlsNpoiTemplateFillerBuilder.NewInstance()
 
     <section id="benchmarks">
       <h2>Benchmark thực tế (BenchmarkDotNet v0.14.0)</h2>
-      <p>Đo trên .NET 8.0.15, Intel Core i7-10700 (Windows 11), mẫu 3 cột/dòng với <code>jx:each</code>:</p>
+      <p>Đo trên .NET 8.0.15, Intel Core i7-10700 (Windows 11), mẫu 3 cột/dòng với <code>jx:each</code> (sau khi thêm cache biểu thức <code>DynamicExpresso</code>):</p>
       <table>
         <thead>
-          <tr><th>Method</th><th>Rows</th><th>Mean</th><th>Allocated</th></tr>
+          <tr><th>Method</th><th>Rows</th><th>Mean</th><th>Allocated</th><th>So với v3.1.0</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>FillStandardXlsx</code></td><td>1,000</td><td>537.9 ms</td><td>82.81 MB</td></tr>
-          <tr><td><code>FillStreamingSxssf</code></td><td>1,000</td><td>574.0 ms</td><td>82.68 MB</td></tr>
-          <tr><td><code>FillStandardXlsx</code></td><td>10,000</td><td>4,411.2 ms</td><td>815.80 MB</td></tr>
-          <tr><td><code>FillStreamingSxssf</code></td><td>10,000</td><td>4,300.9 ms</td><td>787.52 MB</td></tr>
-          <tr><td><code>FillStandardXlsx</code></td><td>50,000</td><td>21,942.0 ms</td><td>4,077.43 MB</td></tr>
-          <tr><td><code>FillStreamingSxssf</code></td><td>50,000</td><td>22,866.0 ms</td><td>3,921.10 MB</td></tr>
+          <tr><td><code>FillStandardXlsx</code></td><td>1,000</td><td>86.74 ms</td><td>15.41 MB</td><td>6.2x nhanh hơn, -81% RAM</td></tr>
+          <tr><td><code>FillStreamingSxssf</code></td><td>1,000</td><td>61.15 ms</td><td>15.08 MB</td><td>9.4x nhanh hơn, -82% RAM</td></tr>
+          <tr><td><code>FillStandardXlsx</code></td><td>10,000</td><td>546.62 ms</td><td>141.62 MB</td><td>8.1x nhanh hơn, -83% RAM</td></tr>
+          <tr><td><code>FillStreamingSxssf</code></td><td>10,000</td><td>306.53 ms</td><td>113.16 MB</td><td>14.0x nhanh hơn, -86% RAM</td></tr>
+          <tr><td><code>FillStandardXlsx</code></td><td>50,000</td><td>1,148.42 ms</td><td>705.73 MB</td><td>19.1x nhanh hơn, -83% RAM</td></tr>
+          <tr><td><code>FillStreamingSxssf</code></td><td>50,000</td><td>768.76 ms</td><td>548.63 MB</td><td>29.7x nhanh hơn, -86% RAM</td></tr>
         </tbody>
       </table>
     </section>
