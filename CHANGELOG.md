@@ -5,6 +5,15 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.0] - 2026-12-27
+
+### Added
+- **`Jxls.Npoi.Barcodes` package** (powered by `QRCoder 1.6.0`, MIT, cross-platform with zero `System.Drawing` dependency):
+  - `jx:qr` command (`QrCodeCommand`) supporting `value`, `pixelsPerModule`, `ecc` (`L`/`M`/`Q`/`H`), `scaleX`/`scaleY`, and cell style preservation.
+  - Register via `.WithQrCode()` extension method on `JxlsNpoiTemplateFillerBuilder`.
+- **`jx:pageBreak` command** (`PageBreakCommand`) registered by default in `JxlsNpoiTemplateFillerBuilder` supporting `type="row"|"col"|"both"`, `position="after"|"before"`, and optional `condition`.
+- **Print Header/Footer variable substitution** (`HeaderFooterPreWriteAction`), enabled via `.WithHeaderFooterEvaluation()`, evaluating `${...}` across Left/Center/Right while preserving native Excel print tokens (`&P`, `&N`, `&D`).
+
 ## [3.2.0] - 2026-12-22
 
 ### Performance

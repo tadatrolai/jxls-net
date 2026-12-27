@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <RootNamespace>Jxls.Npoi.Barcodes</RootNamespace>
+    <AssemblyName>Jxls.Npoi.Barcodes</AssemblyName>
+    <PackageId>Jxls.Npoi.Barcodes</PackageId>
+    <Description>Cross-platform QR code rendering extension (jx:qr) for Jxls.Net (Jxls.Npoi), powered by QRCoder.</Description>
+    <PackageTags>$(PackageTags);qrcode;qr;barcode;vietqr</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jxls.Npoi\Jxls.Npoi.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+  </ItemGroup>
+</Project>
