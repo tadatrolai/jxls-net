@@ -5,6 +5,21 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.4.0] - 2026-12-27
+
+### Added
+- **Smart Ranges (`ChartAndNameRangeAdjuster`)**:
+  - Automatically expands workbook **Named Ranges (`IName`)** when rows grow during `jx:each`.
+  - Automatically expands OOXML **Chart series formulas (`<c:f>`)** across Bar, Line, Pie, Area, Scatter, and Combo charts via `XSSFDrawing.GetCharts()` XML updating (preserving `$` anchors and quoted sheet names).
+- **Dynamic Print Setup (`PrintSetupPreWriteAction`)**:
+  - `.WithAutoPrintArea(fitToOnePageWide)` automatically computes each sheet's populated bounds and calls `SetPrintArea(...)`.
+  - `.WithRepeatingRows(firstRow, lastRow, autoPrintArea)` repeats header rows on every printed page.
+- **Sheet Protection (`ProtectionPreWriteAction`)**:
+  - `.WithSheetProtection(password, params string[] sheetNames)` applies password protection to all or selected output sheets.
+- **1D Barcode command (`jx:barcode`) in `Jxls.Npoi.Barcodes`**:
+  - Pure-managed, cross-platform PNG renderer for **`Code128`** and **`Code39`** with **zero `System.Drawing` dependency** and zero new NuGet dependencies.
+  - Register via `.WithBarcode()` on `JxlsNpoiTemplateFillerBuilder`.
+
 ## [3.3.0] - 2026-12-27
 
 ### Added

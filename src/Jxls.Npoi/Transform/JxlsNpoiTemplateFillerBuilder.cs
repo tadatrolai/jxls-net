@@ -32,5 +32,23 @@ namespace Jxls.Transform.Npoi
         /// </summary>
         public JxlsNpoiTemplateFillerBuilder WithHeaderFooterEvaluation()
             => WithPreWriteAction(new HeaderFooterPreWriteAction(ExpressionNotationBegin, ExpressionNotationEnd));
+
+        /// <summary>
+        /// Automatically sets each sheet's print area to cover all populated rows and columns.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithAutoPrintArea(bool fitToOnePageWide = false)
+            => WithPreWriteAction(new PrintSetupPreWriteAction(autoPrintArea: true, fitToOnePageWide: fitToOnePageWide));
+
+        /// <summary>
+        /// Configures repeating print header rows (0-based inclusive) across all output sheets.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithRepeatingRows(int firstRowIndex, int lastRowIndex, bool autoPrintArea = false)
+            => WithPreWriteAction(new PrintSetupPreWriteAction(autoPrintArea: autoPrintArea, repeatingFirstRow: firstRowIndex, repeatingLastRow: lastRowIndex));
+
+        /// <summary>
+        /// Applies password protection to all output sheets (or only the specified sheet names).
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithSheetProtection(string password, params string[] sheetNames)
+            => WithPreWriteAction(new ProtectionPreWriteAction(password, sheetNames));
     }
 }

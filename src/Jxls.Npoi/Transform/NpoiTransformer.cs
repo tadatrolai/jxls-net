@@ -561,11 +561,17 @@ namespace Jxls.Transform.Npoi
                     {
                         Logger.Warn(ex, $"Unable to adjust pivot table source range on sheet '{refCell.SheetName}'");
                     }
+
+                    // Adjust chart series ranges (<c:f>) when rows expand inside a chart source
+                    ChartAndNameRangeAdjuster.AdjustChartRanges(xssfSheet, refCell, size, Logger);
                 }
                 else
                 {
                     Logger.Error($"Can not access sheet '{refCell.SheetName}'");
                 }
+
+                // Adjust workbook named ranges (IName) when rows expand inside a named range
+                ChartAndNameRangeAdjuster.AdjustNamedRanges(xwb, refCell, size, Logger);
             }
         }
 

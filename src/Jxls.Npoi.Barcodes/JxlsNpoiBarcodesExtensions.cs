@@ -16,5 +16,14 @@ namespace Jxls.Npoi.Barcodes
             if (builder == null) throw new ArgumentNullException(nameof(builder));
             return builder.WithCommand(QrCodeCommand.CommandName, typeof(QrCodeCommand));
         }
+
+        /// <summary>
+        /// Registers the <c>jx:barcode</c> command (<see cref="BarcodeCommand"/>) for pure-managed 1D barcode rendering (Code128, Code39).
+        /// </summary>
+        public static JxlsNpoiTemplateFillerBuilder WithBarcode(this JxlsNpoiTemplateFillerBuilder builder)
+        {
+            if (builder == null) throw new ArgumentNullException(nameof(builder));
+            return builder.WithCommand(BarcodeCommand.CommandName, typeof(BarcodeCommand));
+        }
     }
 }
