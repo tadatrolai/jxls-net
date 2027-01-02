@@ -37,6 +37,7 @@ namespace Jxls.Transform.Npoi
         public string? OutputPassword { get; set; }
         public bool UseAgileEncryption { get; set; } = true;
         public X509Certificate2? SigningCertificate { get; set; }
+        public WorkbookThemeOptions? ThemeOptions { get; set; }
 
         public override bool IsForwardOnly => IsStreaming;
         protected bool IsStreaming => _isSxsff;
@@ -428,22 +429,52 @@ namespace Jxls.Transform.Npoi
             {
                 Workbook.ForceFormulaRecalculation = true;
             }
-            if (SigningCertificate != null)
+            if (ThemeOptions != null || SigningCertificate != null)
             {
-                using var unsignedBuffer = new MemoryStream();
-                Workbook.Write(unsignedBuffer, leaveOpen: true);
-                unsignedBuffer.Position = 0;
+                using var stage1Buffer = new MemoryStream();
+                Workbook.Write(stage1Buffer, leaveOpen: true);
+                stage1Buffer.Position = 0;
 
-                if (!string.IsNullOrEmpty(OutputPassword))
+                Stream current = stage1Buffer;
+                MemoryStream? themeBuffer = null;
+                MemoryStream? signedBuffer = null;
+                try
                 {
-                    using var signedBuffer = new MemoryStream();
-                    WorkbookDigitalSigner.Sign(unsignedBuffer, signedBuffer, SigningCertificate);
-                    signedBuffer.Position = 0;
-                    WorkbookEncryptionHelper.WriteEncryptedStream(signedBuffer, OutputStream, OutputPassword!, UseAgileEncryption);
+                    if (ThemeOptions != null)
+                    {
+                        themeBuffer = new MemoryStream();
+                        WorkbookThemeHelper.ApplyTheme(current, themeBuffer, ThemeOptions);
+                        themeBuffer.Position = 0;
+                        current = themeBuffer;
+                    }
+
+                    if (SigningCertificate != null)
+                    {
+                        if (!string.IsNullOrEmpty(OutputPassword))
+                        {
+                            signedBuffer = new MemoryStream();
+                            WorkbookDigitalSigner.Sign(current, signedBuffer, SigningCertificate);
+                            signedBuffer.Position = 0;
+                            WorkbookEncryptionHelper.WriteEncryptedStream(signedBuffer, OutputStream, OutputPassword!, UseAgileEncryption);
+                        }
+                        else
+                        {
+                            WorkbookDigitalSigner.Sign(current, OutputStream, SigningCertificate);
+                        }
+                    }
+                    else if (!string.IsNullOrEmpty(OutputPassword))
+                    {
+                        WorkbookEncryptionHelper.WriteEncryptedStream(current, OutputStream, OutputPassword!, UseAgileEncryption);
+                    }
+                    else
+                    {
+                        current.CopyTo(OutputStream);
+                    }
                 }
-                else
+                finally
                 {
-                    WorkbookDigitalSigner.Sign(unsignedBuffer, OutputStream, SigningCertificate);
+                    themeBuffer?.Dispose();
+                    signedBuffer?.Dispose();
                 }
             }
             else if (!string.IsNullOrEmpty(OutputPassword))

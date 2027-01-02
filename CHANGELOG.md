@@ -5,6 +5,22 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.1.0] - 2027-01-02
+
+### Added
+- **Forward-Only SAX Streaming Excel Reader (`JxlsStreamingReader`)** in `Jxls.Npoi.Reader`:
+  - Streams `.xlsx` worksheets row-by-row via `XmlReader` + `ZipArchive` in `O(1)` row memory without constructing an NPOI DOM workbook (`ReadRows`, `Read<T>`, `ReadAsync<T>` with cooperative `CancellationToken`, `GetSheetNames`).
+  - Supports shared strings (including rich text), inline strings, booleans, Excel date serial detection from `styles.xml`, sparse columns, and `[ExcelColumn]` attribute mapping with XXE protection (`DtdProcessing.Prohibit`).
+- **Parallel Batch / Mail-Merge to ZIP & Directory (`JxlsBatchProcessor`)**:
+  - Added `GenerateToZipAsync(...)` and `GenerateToDirectoryAsync(...)` alongside existing `FillBatchAsync(...)` for generating hundreds/thousands of personalized `.xlsx` (or post-processed `.pdf`) files concurrently with `BatchOptions`, `IProgress<BatchProgress>`, `CancellationToken`, duplicate filename deduplication, and path-traversal sanitization.
+- **Corporate Brand Theme & Palette Injection (`.WithTheme(...)`)**:
+  - Pure-managed OOXML `xl/theme/theme1.xml` injector (`WorkbookThemeHelper` & `WorkbookThemeOptions`) with built-in corporate presets (`CorporateBlue`, `EmeraldFinance`, `SlateExecutive`, `CrimsonAudit`) and custom hex color/font schemes, composable with `.WithDigitalSignature(...)` and `.WithEncryption(...)`.
+- **Declarative `jx:hyperlink` & Auto Table-of-Contents (`.WithTableOfContents(...)`)**:
+  - `HyperlinkCommand` (`jx:hyperlink(url="..." | sheet="Summary!A1" | email="...", label="${...}", lastCell="...")`) supporting dynamic `${expr}` interpolation and per-workbook link style caching.
+  - `TableOfContentsPreWriteAction` (`.WithTableOfContents(...)`) automatically inserts a styled `Contents` index sheet at index 0 with clickable sheet navigation links and optional back-to-TOC links on every visible target sheet.
+- **Validator**:
+  - Registered `hyperlink` in `JxlsTemplateValidator.BuiltInCommands`.
+
 ## [6.0.0] - 2027-01-02
 
 ### Added

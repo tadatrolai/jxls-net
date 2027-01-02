@@ -32,6 +32,7 @@ namespace Jxls.Transform.Npoi
             WithCommand(CheckboxCommand.CommandName, typeof(CheckboxCommand));
             WithCommand(PivotCommand.CommandName, typeof(PivotCommand));
             WithCommand(LockCommand.CommandName, typeof(LockCommand));
+            WithCommand(HyperlinkCommand.CommandName, typeof(HyperlinkCommand));
             WithPreWriteAction(new SparklinePreWriteAction());
             WithPreWriteAction(new ChartPreWriteAction());
             WithPreWriteAction(new FormatPreWriteAction());
@@ -241,5 +242,37 @@ namespace Jxls.Transform.Npoi
             bool lockStructure = true,
             bool lockWindows = false)
             => WithPreWriteAction(new WorkbookProtectionPreWriteAction(password, lockStructure, lockWindows));
+
+        /// <summary>
+        /// Injects a corporate color &amp; font theme (<c>xl/theme/theme1.xml</c>) into the generated <c>.xlsx</c> workbook.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithTheme(WorkbookThemeOptions theme)
+        {
+            if (theme == null) throw new ArgumentNullException(nameof(theme));
+            _transformerFactory.ThemeOptions = theme;
+            return this;
+        }
+
+        /// <summary>
+        /// Configures and injects a custom OOXML color &amp; font theme into the generated <c>.xlsx</c> workbook.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithTheme(Action<WorkbookThemeOptions> configure)
+        {
+            if (configure == null) throw new ArgumentNullException(nameof(configure));
+            var theme = new WorkbookThemeOptions();
+            configure(theme);
+            return WithTheme(theme);
+        }
+
+        /// <summary>
+        /// Automatically generates a navigable Table of Contents worksheet at index 0 with clickable links
+        /// to every visible worksheet and optional back-to-TOC navigation links.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithTableOfContents(Action<TocOptions>? configure = null)
+        {
+            var options = new TocOptions();
+            configure?.Invoke(options);
+            return WithPreWriteAction(new TableOfContentsPreWriteAction(options));
+        }
     }
 }

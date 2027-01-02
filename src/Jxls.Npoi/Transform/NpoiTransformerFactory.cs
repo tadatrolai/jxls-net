@@ -18,6 +18,7 @@ namespace Jxls.Transform.Npoi
         public bool UseAgileEncryption { get; set; } = true;
         public MacroPolicy MacroPolicy { get; set; } = MacroPolicy.Preserve;
         public X509Certificate2? SigningCertificate { get; set; }
+        public WorkbookThemeOptions? ThemeOptions { get; set; }
 
         public ITransformer Create(
             Stream template,
@@ -56,6 +57,10 @@ namespace Jxls.Transform.Npoi
                 if (SigningCertificate != null)
                 {
                     npoiTransformer.SigningCertificate = SigningCertificate;
+                }
+                if (ThemeOptions != null)
+                {
+                    npoiTransformer.ThemeOptions = ThemeOptions;
                 }
             }
             return transformer;
