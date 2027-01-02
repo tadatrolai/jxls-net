@@ -17,5 +17,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Jxls.Npoi\Jxls.Npoi.csproj" />
+    <!-- Exclude transitive SkiaSharp native binaries (~143 MB across 17 RIDs + Windows PDBs)
+         that NPOI pulls in; Jxls.Cli only runs JSON-based template validation and filling. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.4" ExcludeAssets="all" PrivateAssets="all" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="3.119.4" ExcludeAssets="all" PrivateAssets="all" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" ExcludeAssets="all" PrivateAssets="all" />
   </ItemGroup>
 </Project>
