@@ -32,6 +32,8 @@ namespace Jxls.Command
         public string? Multisheet { get; set; }
         public ICellRefGenerator? CellRefGenerator { get; set; }
         public bool OldSelectBehavior { get; set; }
+        public bool GroupOutline { get; set; }
+        public bool CollapseOutline { get; set; }
 
         private IArea? _area;
 
@@ -84,6 +86,12 @@ namespace Jxls.Command
         public void SetOldSelectBehavior(string oldSelectBehavior)
             => OldSelectBehavior = string.Equals("true", oldSelectBehavior, StringComparison.OrdinalIgnoreCase);
 
+        public void SetGroupOutline(string groupOutline)
+            => GroupOutline = string.Equals("true", groupOutline, StringComparison.OrdinalIgnoreCase);
+
+        public void SetCollapseOutline(string collapseOutline)
+            => CollapseOutline = string.Equals("true", collapseOutline, StringComparison.OrdinalIgnoreCase);
+
         public override ICommand AddArea(IArea area)
         {
             if (area == null)
@@ -115,7 +123,7 @@ namespace Jxls.Command
             Size size;
             if (string.IsNullOrEmpty(GroupBy))
             {
-                size = ProcessCollection(context, itemsCollection, cellRef, Var, Select);
+                size = ProcessCollection(context, itemsCollection, cellRef, Var, Select, outlinePerIteration: false);
             }
             else
             {
@@ -127,7 +135,7 @@ namespace Jxls.Command
                 }
                 var groupedData = GroupIterable(itemsCollection, GroupBy!, GroupOrder, Var, GetLogger());
                 string groupVar = Var ?? GroupDataKey;
-                size = ProcessCollection(context, groupedData, cellRef, groupVar, selectExpression);
+                size = ProcessCollection(context, groupedData, cellRef, groupVar, selectExpression, outlinePerIteration: GroupOutline);
             }
 
             var transformer = GetTransformer();
@@ -135,6 +143,10 @@ namespace Jxls.Command
             {
                 if (EachDirection == Direction.DOWN)
                 {
+                    if (GroupOutline && string.IsNullOrEmpty(GroupBy) && size.Height > 0 && cellRef.SheetName != null)
+                    {
+                        transformer.GroupRows(cellRef.SheetName, cellRef.Row, cellRef.Row + size.Height - 1, CollapseOutline);
+                    }
                     transformer.AdjustTableSize(cellRef, size);
                 }
                 if (_area != null)
@@ -182,7 +194,8 @@ namespace Jxls.Command
             IEnumerable itemsCollection,
             CellRef cellRef,
             string? varName,
-            string? selectExpression)
+            string? selectExpression,
+            bool outlinePerIteration)
         {
             if (_area == null)
             {
@@ -224,6 +237,8 @@ namespace Jxls.Command
                 {
                     break;
                 }
+                int iterationStartRow = currentCell.Row;
+                string? iterationSheetName = currentCell.SheetName;
                 Size size = _area.ApplyAt(currentCell, context);
                 if (cellRefGenerator != null)
                 {
@@ -232,6 +247,10 @@ namespace Jxls.Command
                 }
                 else if (EachDirection == Direction.DOWN)
                 {
+                    if (outlinePerIteration && size.Height > 1 && iterationSheetName != null)
+                    {
+                        GetTransformer()?.GroupRows(iterationSheetName, iterationStartRow + 1, iterationStartRow + size.Height - 1, CollapseOutline);
+                    }
                     currentCell = new CellRef(currentCell.SheetName, currentCell.Row + size.Height, currentCell.Col);
                     newWidth = Math.Max(newWidth, size.Width);
                     newHeight += size.Height;

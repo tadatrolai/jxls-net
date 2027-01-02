@@ -27,6 +27,7 @@ namespace Jxls.Transform
         void SetHidden(string sheetName, bool hidden);
         void UpdateRowHeight(string? srcSheetName, int srcRowNum, string? targetSheetName, int targetRowNum);
         void AdjustTableSize(CellRef refCell, Size size);
+        void GroupRows(string sheetName, int fromRow, int toRow, bool collapse = false);
         void DataValidation(IArea area, Size size, EachCommand.Direction direction);
         bool IsEvaluateFormulas { get; set; }
         bool IsFullFormulaRecalculationOnOpening { get; set; }

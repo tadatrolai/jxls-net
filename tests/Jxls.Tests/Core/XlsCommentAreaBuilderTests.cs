@@ -51,6 +51,7 @@ public class XlsCommentAreaBuilderTests
         public void SetHidden(string sheetName, bool hidden) { }
         public void UpdateRowHeight(string? srcSheetName, int srcRowNum, string? targetSheetName, int targetRowNum) { }
         public void AdjustTableSize(CellRef refCell, Size size) { }
+        public void GroupRows(string sheetName, int fromRow, int toRow, bool collapse = false) { }
         public void DataValidation(IArea area, Size size, EachCommand.Direction direction) { }
         public void SetIgnoreColumnProps(bool ignoreColumnProps) { }
         public void SetIgnoreRowProps(bool ignoreRowProps) { }

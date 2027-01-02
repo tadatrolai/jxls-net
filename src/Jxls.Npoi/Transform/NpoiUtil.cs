@@ -40,6 +40,13 @@ namespace Jxls.Transform.Npoi
         public IWritableCellValue Hyperlink(string address, string title)
             => new WritableHyperlink(address, title);
 
+        /// <summary>
+        /// Helper method callable from expressions in Excel cells to create an internal sheet-to-sheet hyperlink
+        /// (e.g. <c>${util.SheetLink("Details", "A1", "View Details")}</c>).
+        /// </summary>
+        public IWritableCellValue SheetLink(string sheetName, string cellRef = "A1", string? title = null)
+            => WritableHyperlink.SheetLink(sheetName, cellRef, title);
+
         public static bool IsJxComment(string? cellComment)
         {
             if (cellComment == null) return false;

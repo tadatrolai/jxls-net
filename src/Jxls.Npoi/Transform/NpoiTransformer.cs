@@ -199,7 +199,7 @@ namespace Jxls.Transform.Npoi
             CellRangeAddress areaRange = CellRangeAddress.ValueOf(areaRef.ToString());
             ISheetConditionalFormatting sheetCf = destSheet.SheetConditionalFormatting;
             int numCf = sheetCf.NumConditionalFormattings;
-            for (int index = 0; index < numCf; index++)
+            for (int index = numCf - 1; index >= 0; index--)
             {
                 IConditionalFormatting cf = sheetCf.GetConditionalFormattingAt(index);
                 CellRangeAddress[] ranges = cf.GetFormattingRanges();
@@ -212,7 +212,14 @@ namespace Jxls.Transform.Npoi
                         newRanges.Add(range);
                     }
                 }
-                cf.SetFormattingRanges(newRanges.ToArray());
+                if (newRanges.Count == 0)
+                {
+                    sheetCf.RemoveConditionalFormatting(index);
+                }
+                else
+                {
+                    cf.SetFormattingRanges(newRanges.ToArray());
+                }
             }
         }
 
@@ -401,6 +408,13 @@ namespace Jxls.Transform.Npoi
             {
                 throw new InvalidOperationException("Cannot write an uninitialized workbook");
             }
+            foreach (SheetData sheetData in SheetMap.Values)
+            {
+                if (sheetData is NpoiSheetData npoiSheetData)
+                {
+                    npoiSheetData.FlushConditionalFormatting();
+                }
+            }
             if (!IsStreaming && IsEvaluateFormulas)
             {
                 Workbook.GetCreationHelper().CreateFormulaEvaluator().EvaluateAll();
@@ -564,6 +578,9 @@ namespace Jxls.Transform.Npoi
 
                     // Adjust chart series ranges (<c:f>) when rows expand inside a chart source
                     ChartAndNameRangeAdjuster.AdjustChartRanges(xssfSheet, refCell, size, Logger);
+
+                    // Adjust existing AutoFilter range when rows expand inside or directly below the filter header
+                    AdjustAutoFilterRange(xssfSheet, refCell, size);
                 }
                 else
                 {
@@ -572,6 +589,56 @@ namespace Jxls.Transform.Npoi
 
                 // Adjust workbook named ranges (IName) when rows expand inside a named range
                 ChartAndNameRangeAdjuster.AdjustNamedRanges(xwb, refCell, size, Logger);
+            }
+        }
+
+        private void AdjustAutoFilterRange(XSSFSheet xssfSheet, CellRef refCell, Size size)
+        {
+            try
+            {
+                CT_AutoFilter? autoFilter = xssfSheet.GetCTWorksheet()?.autoFilter;
+                if (autoFilter == null || string.IsNullOrWhiteSpace(autoFilter.@ref))
+                {
+                    return;
+                }
+
+                CellRangeAddress afRange = CellRangeAddress.ValueOf(autoFilter.@ref);
+                bool colMatches = refCell.Col >= afRange.FirstColumn && refCell.Col <= afRange.LastColumn;
+                bool rowMatches = (refCell.Row >= afRange.FirstRow && refCell.Row <= afRange.LastRow)
+                                  || (afRange.FirstRow == refCell.Row - 1);
+
+                if (colMatches && rowMatches)
+                {
+                    int newLastRow = Math.Max(afRange.LastRow, refCell.Row + size.Height - 1);
+                    if (newLastRow > afRange.LastRow)
+                    {
+                        var updated = new CellRangeAddress(afRange.FirstRow, newLastRow, afRange.FirstColumn, afRange.LastColumn);
+                        autoFilter.@ref = updated.FormatAsString();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn(ex, $"Unable to adjust AutoFilter range on sheet '{refCell.SheetName}'");
+            }
+        }
+
+        public override void GroupRows(string sheetName, int fromRow, int toRow, bool collapse = false)
+        {
+            if (string.IsNullOrEmpty(sheetName) || fromRow < 0 || toRow < fromRow)
+            {
+                return;
+            }
+            ISheet? sheet = Workbook.GetSheet(sheetName);
+            if (sheet == null)
+            {
+                return;
+            }
+            sheet.RowSumsBelow = false;
+            sheet.GroupRow(fromRow, toRow);
+            if (collapse)
+            {
+                sheet.SetRowGroupCollapsed(fromRow, true);
             }
         }
 

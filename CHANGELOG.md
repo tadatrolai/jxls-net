@@ -5,6 +5,26 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.0] - 2027-01-02
+
+### Added
+- **Cross-Platform Sheet Watermark (`WatermarkPreWriteAction`)**:
+  - `.WithWatermark(string text, byte opacity = 48, params string[] sheetNames)` renders a pure-managed diagonal PNG text watermark (zero `System.Drawing` dependency, supports `${expr}` interpolation) and attaches it as an OOXML sheet background picture (`<picture r:id="..."/>`).
+  - `.WithWatermark(byte[] pngImageBytes, params string[] sheetNames)` attaches custom PNG logo/image watermarks with optional sheet filtering.
+- **Dynamic Excel Comments (`jx:comment`) & Internal Sheet Hyperlinks (`SheetLink`)**:
+  - `CommentCommand` (`jx:comment`) registered by default in `JxlsNpoiTemplateFillerBuilder` supporting `text`, `author`, `condition`, `visible`, `width`, and `height`.
+  - `WritableHyperlink.SheetLink(sheetName, cellRef, title)` and `NpoiUtil.SheetLink(...)` create internal workbook hyperlinks (`HyperlinkType.Document`) with automatic sheet-name quoting (`'Sales Summary'!B5`).
+- **AutoFilter Auto-Expansion & Fluent `.WithAutoFilter(...)`**:
+  - Existing template `CT_AutoFilter` ranges automatically expand when rows grow via `jx:each`.
+  - `.WithAutoFilter(int headerRowIndex = 0, params string[] sheetNames)` and `.WithAutoFilter(string rangeRef, params string[] sheetNames)` via `AutoFilterPreWriteAction`.
+- **Excel Outline Row Grouping (`groupOutline` & `collapseOutline`)**:
+  - Added `ITransformer.GroupRows(sheetName, fromRow, toRow, collapse)` and `groupOutline="true"` / `collapseOutline="true"` attributes on `jx:each` (supporting both `groupBy` and nested `jx:each` layouts with `RowSumsBelow = false`).
+
+### Fixed & Improved
+- **Conditional Formatting Auto-Expansion (`NpoiSheetData.FlushConditionalFormatting`)**:
+  - Consolidates expanded `jx:each` target cells into contiguous rectangular `CellRangeAddress` ranges per conditional formatting rule instead of emitting fragmented single-cell rules — preserving DataBars, ColorScales, IconSets, and drastically reducing output `.xlsx` XML size.
+  - Fixed `NpoiTransformer.RemoveConditionalFormatting` to remove emptied conditional formatting entries cleanly via `RemoveConditionalFormatting(index)` instead of leaving empty `sqref` nodes that caused `NullReferenceException` on reload.
+
 ## [3.4.0] - 2026-12-27
 
 ### Added

@@ -49,6 +49,8 @@ namespace Jxls.Transform
         public virtual void UpdateRowHeight(string? srcSheetName, int srcRowNum, string? targetSheetName, int targetRowNum)
             => Transformer.UpdateRowHeight(srcSheetName, srcRowNum, targetSheetName, targetRowNum);
         public virtual void AdjustTableSize(CellRef refCell, Size size) => Transformer.AdjustTableSize(refCell, size);
+        public virtual void GroupRows(string sheetName, int fromRow, int toRow, bool collapse = false)
+            => Transformer.GroupRows(sheetName, fromRow, toRow, collapse);
         public virtual void DataValidation(IArea area, Size size, EachCommand.Direction direction)
             => Transformer.DataValidation(area, size, direction);
 

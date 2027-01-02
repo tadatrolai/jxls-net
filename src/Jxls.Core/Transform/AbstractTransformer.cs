@@ -101,6 +101,8 @@ namespace Jxls.Transform
 
         public virtual void AdjustTableSize(CellRef refCell, Size size) { }
 
+        public virtual void GroupRows(string sheetName, int fromRow, int toRow, bool collapse = false) { }
+
         public virtual void Dispose() { }
 
         public virtual void WriteButNotCloseStream()

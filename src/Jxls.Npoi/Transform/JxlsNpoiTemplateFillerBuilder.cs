@@ -15,6 +15,7 @@ namespace Jxls.Transform.Npoi
             WithCommand(AutoRowHeightCommand.CommandName, typeof(AutoRowHeightCommand));
             WithCommand(AreaColumnMergeCommand.CommandName, typeof(AreaColumnMergeCommand));
             WithCommand(PageBreakCommand.CommandName, typeof(PageBreakCommand));
+            WithCommand(CommentCommand.CommandName, typeof(CommentCommand));
             WithSheetCreator(new NpoiSheetCreator());
         }
 
@@ -50,5 +51,32 @@ namespace Jxls.Transform.Npoi
         /// </summary>
         public JxlsNpoiTemplateFillerBuilder WithSheetProtection(string password, params string[] sheetNames)
             => WithPreWriteAction(new ProtectionPreWriteAction(password, sheetNames));
+
+        /// <summary>
+        /// Applies a cross-platform diagonal text watermark (pure managed PNG, zero <c>System.Drawing</c> dependency)
+        /// to all output sheets (or only the specified sheet names). Supports <c>${expr}</c> interpolation.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithWatermark(string text, byte opacity = 48, params string[] sheetNames)
+            => WithPreWriteAction(new WatermarkPreWriteAction(text, opacity, sheetNames: sheetNames));
+
+        /// <summary>
+        /// Applies a custom PNG background watermark image to all output sheets (or only the specified sheet names).
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithWatermark(byte[] pngImageBytes, params string[] sheetNames)
+            => WithPreWriteAction(new WatermarkPreWriteAction(pngImageBytes, sheetNames));
+
+        /// <summary>
+        /// Enables an Excel AutoFilter starting at <paramref name="headerRowIndex"/> (0-based) and extending
+        /// to the last populated row across all output sheets (or only the specified sheet names).
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithAutoFilter(int headerRowIndex = 0, params string[] sheetNames)
+            => WithPreWriteAction(new AutoFilterPreWriteAction(headerRowIndex, sheetNames));
+
+        /// <summary>
+        /// Enables an Excel AutoFilter using an explicit cell range (e.g. <c>"A1:E20"</c>) across all output sheets
+        /// (or only the specified sheet names).
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithAutoFilter(string rangeRef, params string[] sheetNames)
+            => WithPreWriteAction(new AutoFilterPreWriteAction(rangeRef, sheetNames));
     }
 }

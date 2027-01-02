@@ -47,6 +47,37 @@ namespace Jxls.Transform.Npoi
             LinkType = linkType;
         }
 
+        /// <summary>
+        /// Creates an internal workbook hyperlink (<see cref="HyperlinkType.Document"/>) pointing to a target
+        /// sheet and cell reference (e.g. <c>'Sales Summary'!A1</c>), automatically quoting sheet names when needed.
+        /// </summary>
+        public static WritableHyperlink SheetLink(string sheetName, string cellRef = "A1", string? title = null)
+        {
+            if (string.IsNullOrWhiteSpace(sheetName))
+            {
+                throw new ArgumentException("Sheet name cannot be null or empty.", nameof(sheetName));
+            }
+            string targetCell = string.IsNullOrWhiteSpace(cellRef) ? "A1" : cellRef.Trim();
+            string formattedSheet = NeedsSheetQuoting(sheetName)
+                ? $"'{sheetName.Replace("'", "''")}'"
+                : sheetName;
+            string address = $"{formattedSheet}!{targetCell}";
+            return new WritableHyperlink(address, title ?? sheetName, HyperlinkType.Document);
+        }
+
+        private static bool NeedsSheetQuoting(string sheetName)
+        {
+            for (int i = 0; i < sheetName.Length; i++)
+            {
+                char c = sheetName[i];
+                if (!char.IsLetterOrDigit(c) && c != '_')
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public object WriteToCell(ICell cell, IContext context)
         {
             IWorkbook workbook = cell.Sheet.Workbook;

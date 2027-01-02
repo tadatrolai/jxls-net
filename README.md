@@ -13,7 +13,8 @@
 
 ## Features
 
-- **100% Declarative Excel Templates**: `jx:area`, `jx:each` (`select`, `orderBy`, `groupBy`, `direction="RIGHT"`, `multisheet`), `jx:if` (`ifArea` / `elseArea`), `jx:grid`, `jx:updateCell`, `jx:mergeCells`, `jx:areaColumnMerge`, `jx:autoRowHeight`, `jx:image`.
+- **100% Declarative Excel Templates**: `jx:area`, `jx:each` (`select`, `orderBy`, `groupBy`, `groupOutline`, `collapseOutline`, `direction="RIGHT"`, `multisheet`), `jx:if` (`ifArea` / `elseArea`), `jx:grid`, `jx:updateCell`, `jx:mergeCells`, `jx:areaColumnMerge`, `jx:autoRowHeight`, `jx:image`, `jx:pageBreak`, `jx:comment`.
+- **Enterprise Visual & Reporting Features**: Cross-platform diagonal text/image **Watermarks** (`.WithWatermark`), **Conditional Formatting** contiguous range auto-expansion, **AutoFilter** auto-expansion (`.WithAutoFilter`), **Outline Row Grouping**, **Internal Sheet Hyperlinks** (`util.SheetLink`), **Smart Ranges** (Charts, Named Ranges, Pivot Tables), **Dynamic Print Setup** (`.WithAutoPrintArea`, `.WithRepeatingRows`, `.WithHeaderFooterEvaluation`), **Sheet Protection** (`.WithSheetProtection`), and optional **QR / 1D Barcode** (`Jxls.Npoi.Barcodes`).
 - **Automatic Excel Formula Expansion**: `SUM(B3)` automatically rewrites to `SUM(B3:B102)` after dynamic row/column expansion (`StandardFormulaProcessor` & `FastFormulaProcessor`).
 - **Full `.xlsx`, `.xls`, and `SXSSF` Streaming Support**: Powered by **NPOI 2.8.1** (Apache-2.0).
 - **Sandboxed Expression Engine**: Powered by **DynamicExpresso.Core** (MIT) — supports POCOs, `IDictionary<string, object?>`, `ExpandoObject`, nested properties, arithmetic/ternary, and case-insensitive lookup (existing Java JXLS templates like `${emp.name}` work directly with C# `Employee.Name`).
