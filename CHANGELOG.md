@@ -5,6 +5,23 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.2.0] - 2027-01-02
+
+### Added
+- **Workbook Optimizer & File-Size Reducer (`JxlsWorkbookOptimizer`, `WorkbookOptimizationOptions`, `WorkbookOptimizationReport`, `.WithOptimization()`, `jxls optimize`)**:
+  - Pure-managed OOXML optimizer that trims phantom empty/formatted rows and trailing blank cells (protecting merged regions & Excel Tables), deduplicates plain-text `xl/sharedStrings.xml` entries with worksheet remapping, prunes unreferenced `<cellXfs>` styles in `xl/styles.xml`, strips `xl/calcChain.xml` + package rels/overrides, and recompresses ZIP entries at maximum compression (`SmallestSize` on .NET 8+, `Optimal` on `netstandard2.0`).
+  - Integrated into `JxlsNpoiTemplateFillerBuilder.WithOptimization(...)` and `jxls optimize <in.xlsx> --out <out.xlsx> [--json]`.
+- **3-Way Workbook Merge & Revision Audit Trail (`JxlsWorkbookMerger`, `WorkbookMergeOptions`, `WorkbookMergeReport`, `jxls merge`)**:
+  - Performs 3-way cell & formula merges (`base`, `ours`, `theirs`) across all sheets, auto-merging non-conflicting edits and newly added sheets.
+  - Supports `MarkConflict` (orange highlight + cell comment showing Base/Ours/Theirs), `Ours`, and `Theirs` conflict strategies, optional `_MergeAudit` worksheet, Markdown & JSON reports, and `jxls merge` CLI command.
+- **Excel-to-JXLS Template Reverse Engineer & C# Model Scaffolder (`JxlsTemplateReverseEngineer`, `ReverseEngineerOptions`, `ReverseEngineerResult`, `jxls reverse`)**:
+  - Analyzes an existing sample `.xlsx` report to detect header rows, repeating data rows, row formulas, and `SUM`/`SUBTOTAL` total rows; emits a ready-to-use JXLS template (`jx:area`, `jx:each`, `${item.*}`, collapsed total range formulas, preserved styles), matching C# POCO model code, and extracted sample JSON payload.
+  - Integrated into `jxls reverse <sample.xlsx> --out <template.xlsx> [--model <Model.cs>] [--json-out <sample.json>]`.
+- **AI/LLM RAG Chunk Exporter, NDJSON Exporter & Type-Inferred CSV/TSV Importer (`NpoiRagChunkExporter`, `NpoiNdjsonExporter`, `CsvTypeInferredImporter`)**:
+  - `NpoiRagChunkExporter` & `.BuildAndFillToRagChunks(...)` split worksheets into token-bounded Markdown chunks while repeating sheet context and table headers in every chunk and attaching formula & chart summaries.
+  - `NpoiNdjsonExporter` & `.BuildAndFillToNdjson(...)` emit typed line-delimited JSON (`.jsonl`) for BigQuery, DuckDB, Snowflake, Spark, and LLM pipelines.
+  - `CsvTypeInferredImporter` (in `Jxls.Npoi.Reader`) provides RFC-4180 CSV/TSV parsing with delimiter auto-detection (`,`, `;`, `\t`, `|`), strong type inference (`bool`, `long`, `decimal`, currency symbols, ISO/standard `DateTime`), CWE-1236 formula-injection protection, and direct `ImportToWorkbook(...)` conversion.
+
 ## [7.1.0] - 2027-01-02
 
 ### Added

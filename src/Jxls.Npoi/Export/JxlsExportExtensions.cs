@@ -75,6 +75,24 @@ namespace Jxls.Npoi.Export
             NpoiOdsExporter.Export(excelMs, odsOutputStream, options);
         }
 
+        public static IReadOnlyList<RagChunk> BuildAndFillToRagChunks(
+            this JxlsNpoiTemplateFillerBuilder builder,
+            IDictionary<string, object?> data,
+            RagChunkOptions? options = null)
+        {
+            using var excelMs = FillToMemoryStream(builder, data);
+            return NpoiRagChunkExporter.Export(excelMs, options);
+        }
+
+        public static string BuildAndFillToNdjson(
+            this JxlsNpoiTemplateFillerBuilder builder,
+            IDictionary<string, object?> data,
+            NdjsonExportOptions? options = null)
+        {
+            using var excelMs = FillToMemoryStream(builder, data);
+            return NpoiNdjsonExporter.ExportToString(excelMs, options);
+        }
+
         private static MemoryStream FillToMemoryStream(JxlsNpoiTemplateFillerBuilder builder, IDictionary<string, object?> data)
         {
             if (builder == null) throw new ArgumentNullException(nameof(builder));

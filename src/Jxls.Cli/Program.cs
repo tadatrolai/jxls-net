@@ -13,6 +13,7 @@ using Jxls.Common;
 using Jxls.Npoi.Calculation;
 using Jxls.Npoi.Diff;
 using Jxls.Npoi.Export;
+using Jxls.Npoi.Optimization;
 using Jxls.Npoi.Security;
 using Jxls.Npoi.Template;
 using Jxls.Transform.Npoi;
@@ -57,6 +58,9 @@ namespace Jxls.Cli
                 "audit" => RunAudit(args.Skip(1).ToArray(), stdout, stderr),
                 "scrub" => RunScrub(args.Skip(1).ToArray(), stdout, stderr),
                 "batch" => RunBatch(args.Skip(1).ToArray(), stdout, stderr),
+                "optimize" => RunOptimize(args.Skip(1).ToArray(), stdout, stderr),
+                "merge" => RunMerge(args.Skip(1).ToArray(), stdout, stderr),
+                "reverse" => RunReverse(args.Skip(1).ToArray(), stdout, stderr),
                 _ => Fail(stderr, $"Unknown command '{args[0]}'. Run 'jxls --help' for usage.", 2)
             };
         }
@@ -631,14 +635,204 @@ namespace Jxls.Cli
             }
         }
 
+        private static int RunOptimize(string[] args, TextWriter stdout, TextWriter stderr)
+        {
+            if (args.Length == 0)
+                return Fail(stderr, "Usage: jxls optimize <in.xlsx> --out <out.xlsx> [--json]", 2);
+
+            string inputPath = args[0];
+            string? outputPath = null;
+            bool outputJson = false;
+
+            for (int i = 1; i < args.Length; i++)
+            {
+                switch (args[i])
+                {
+                    case "--out" when i + 1 < args.Length:
+                        outputPath = args[++i];
+                        break;
+                    case "--json":
+                        outputJson = true;
+                        break;
+                    default:
+                        return Fail(stderr, $"Unknown option '{args[i]}'.", 2);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(outputPath))
+                return Fail(stderr, "Missing required --out <out.xlsx> option.", 2);
+            if (!File.Exists(inputPath))
+                return Fail(stderr, $"Input file not found: {inputPath}", 2);
+
+            try
+            {
+                var report = JxlsWorkbookOptimizer.OptimizeFile(inputPath, outputPath!);
+                if (outputJson)
+                {
+                    stdout.WriteLine(JsonSerializer.Serialize(new
+                    {
+                        originalBytes = report.OriginalBytes,
+                        optimizedBytes = report.OptimizedBytes,
+                        savedBytes = report.SavedBytes,
+                        savedPercent = report.SavedPercent,
+                        trimmedRows = report.TrimmedRows,
+                        trimmedCells = report.TrimmedCells,
+                        deduplicatedStrings = report.DeduplicatedStrings,
+                        removedStyles = report.RemovedStyles,
+                        removedParts = report.RemovedParts
+                    }, new JsonSerializerOptions { WriteIndented = true }));
+                }
+                else
+                {
+                    stdout.WriteLine($"Optimized {inputPath} -> {outputPath}");
+                    stdout.WriteLine($"Size: {report.OriginalBytes:N0} -> {report.OptimizedBytes:N0} bytes (saved {report.SavedPercent:F2}%)");
+                    stdout.WriteLine($"Trimmed rows: {report.TrimmedRows}, cells: {report.TrimmedCells}, dedup strings: {report.DeduplicatedStrings}, pruned styles: {report.RemovedStyles}");
+                }
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                return Fail(stderr, $"Failed to optimize workbook: {ex.Message}", 1);
+            }
+        }
+
+        private static int RunMerge(string[] args, TextWriter stdout, TextWriter stderr)
+        {
+            if (args.Length < 3)
+                return Fail(stderr, "Usage: jxls merge <base.xlsx> <ours.xlsx> <theirs.xlsx> --out <merged.xlsx> [--strategy mark|ours|theirs] [--no-audit] [--json|--markdown]", 2);
+
+            string basePath = args[0];
+            string oursPath = args[1];
+            string theirsPath = args[2];
+            string? outputPath = null;
+            var options = new WorkbookMergeOptions();
+            bool outputJson = false;
+            bool outputMd = false;
+
+            for (int i = 3; i < args.Length; i++)
+            {
+                switch (args[i])
+                {
+                    case "--out" when i + 1 < args.Length:
+                        outputPath = args[++i];
+                        break;
+                    case "--strategy" when i + 1 < args.Length:
+                        string s = args[++i].ToLowerInvariant();
+                        options.ConflictStrategy = s switch
+                        {
+                            "ours" => MergeConflictStrategy.Ours,
+                            "theirs" => MergeConflictStrategy.Theirs,
+                            "mark" => MergeConflictStrategy.MarkConflict,
+                            _ => throw new ArgumentException($"Unknown merge strategy '{s}'.")
+                        };
+                        break;
+                    case "--no-audit":
+                        options.IncludeAuditSheet = false;
+                        break;
+                    case "--json":
+                        outputJson = true;
+                        break;
+                    case "--markdown":
+                        outputMd = true;
+                        break;
+                    default:
+                        return Fail(stderr, $"Unknown option '{args[i]}'.", 2);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(outputPath))
+                return Fail(stderr, "Missing required --out <merged.xlsx> option.", 2);
+            if (!File.Exists(basePath) || !File.Exists(oursPath) || !File.Exists(theirsPath))
+                return Fail(stderr, "One or more input workbook files do not exist.", 2);
+
+            try
+            {
+                var report = JxlsWorkbookMerger.MergeFiles(basePath, oursPath, theirsPath, outputPath!, options);
+                if (outputJson) stdout.WriteLine(report.ToJson());
+                else if (outputMd) stdout.WriteLine(report.ToMarkdown());
+                else
+                {
+                    stdout.WriteLine($"Merged workbook written to: {outputPath}");
+                    stdout.WriteLine($"Auto-merged (Ours): {report.AutoMergedFromOurs}, Auto-merged (Theirs): {report.AutoMergedFromTheirs}, Conflicts: {report.ConflictCount}");
+                }
+                return report.HasConflicts && options.ConflictStrategy == MergeConflictStrategy.MarkConflict ? 1 : 0;
+            }
+            catch (Exception ex)
+            {
+                return Fail(stderr, $"Failed to merge workbooks: {ex.Message}", 1);
+            }
+        }
+
+        private static int RunReverse(string[] args, TextWriter stdout, TextWriter stderr)
+        {
+            if (args.Length == 0)
+                return Fail(stderr, "Usage: jxls reverse <sample.xlsx> --out <template.xlsx> [--model <Model.cs>] [--json-out <sample.json>] [--items items] [--var item]", 2);
+
+            string samplePath = args[0];
+            string? outTemplate = null;
+            string? modelPath = null;
+            string? jsonOutPath = null;
+            var options = new ReverseEngineerOptions();
+
+            for (int i = 1; i < args.Length; i++)
+            {
+                switch (args[i])
+                {
+                    case "--out" when i + 1 < args.Length:
+                        outTemplate = args[++i];
+                        break;
+                    case "--model" when i + 1 < args.Length:
+                        modelPath = args[++i];
+                        break;
+                    case "--json-out" when i + 1 < args.Length:
+                        jsonOutPath = args[++i];
+                        break;
+                    case "--items" when i + 1 < args.Length:
+                        options.ItemsVariableName = args[++i];
+                        break;
+                    case "--var" when i + 1 < args.Length:
+                        options.ItemVariableName = args[++i];
+                        break;
+                    default:
+                        return Fail(stderr, $"Unknown option '{args[i]}'.", 2);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(outTemplate))
+                return Fail(stderr, "Missing required --out <template.xlsx> option.", 2);
+            if (!File.Exists(samplePath))
+                return Fail(stderr, $"Sample file not found: {samplePath}", 2);
+
+            try
+            {
+                var result = JxlsTemplateReverseEngineer.ReverseEngineerFile(samplePath, options);
+                File.WriteAllBytes(outTemplate!, result.TemplateBytes);
+                if (!string.IsNullOrWhiteSpace(modelPath))
+                    File.WriteAllText(modelPath!, result.CSharpModelCode);
+                if (!string.IsNullOrWhiteSpace(jsonOutPath))
+                    File.WriteAllText(jsonOutPath!, result.SampleJson);
+
+                stdout.WriteLine($"Reverse-engineered JXLS template written to: {outTemplate}");
+                stdout.WriteLine($"Detected sheet '{result.SheetName}': header row {result.DetectedHeaderRow + 1}, data rows {result.DetectedDataStartRow + 1}..{result.DetectedDataEndRow + 1}, columns: {result.Columns.Count}");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                return Fail(stderr, $"Failed to reverse-engineer template: {ex.Message}", 1);
+            }
+        }
+
         private static void PrintUsage(TextWriter stdout)
         {
-            stdout.WriteLine("Jxls.Net CLI — Validate, fill, diff, scaffold, audit, scrub, and batch-generate JXLS Excel templates.");
+            stdout.WriteLine("Jxls.Net CLI — Validate, fill, diff, merge, optimize, reverse, scaffold, audit, scrub, and batch-generate JXLS Excel templates.");
             stdout.WriteLine();
             stdout.WriteLine("Usage:");
             stdout.WriteLine("  jxls validate <template.xlsx> [--data sample.json] [--extra-commands qr,barcode] [--json] [--allow-no-area]");
             stdout.WriteLine("  jxls fill <template.xlsx> --data <data.json> --out <output.xlsx|html|csv|json|md|svg|ods> [--format ...] [--interactive]");
             stdout.WriteLine("  jxls diff <expected.xlsx> <actual.xlsx> [--ignore-styles] [--ignore-formulas] [--ignore-merges] [--tolerance 0.001] [--json|--markdown]");
+            stdout.WriteLine("  jxls optimize <in.xlsx> --out <out.xlsx> [--json]");
+            stdout.WriteLine("  jxls merge <base.xlsx> <ours.xlsx> <theirs.xlsx> --out <merged.xlsx> [--strategy mark|ours|theirs] [--no-audit] [--json|--markdown]");
+            stdout.WriteLine("  jxls reverse <sample.xlsx> --out <template.xlsx> [--model <Model.cs>] [--json-out <sample.json>] [--items items] [--var item]");
             stdout.WriteLine("  jxls scaffold <template.xlsx> [--lang csharp|json-schema|sample-json] [--namespace MyApp.Models] [--root ReportContext] [--out path]");
             stdout.WriteLine("  jxls audit <file.xlsx> [--json]");
             stdout.WriteLine("  jxls scrub <in.xlsx> --out <out.xlsx> [--label Confidential] [--remove-comments] [--remove-hidden]");

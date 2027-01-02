@@ -317,5 +317,17 @@ namespace Jxls.Transform.Npoi
             _transformerFactory.SensitivityLabel = opt;
             return this;
         }
+
+        /// <summary>
+        /// Automatically optimizes the generated <c>.xlsx</c> workbook (trims phantom rows/cells, deduplicates shared strings,
+        /// prunes unused styles, removes <c>calcChain.xml</c>, and recompresses ZIP entries).
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithOptimization(Action<Jxls.Npoi.Optimization.WorkbookOptimizationOptions>? configure = null)
+        {
+            var options = new Jxls.Npoi.Optimization.WorkbookOptimizationOptions();
+            configure?.Invoke(options);
+            _transformerFactory.OptimizationOptions = options;
+            return this;
+        }
     }
 }

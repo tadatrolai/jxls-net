@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using Jxls.Builder;
 using Jxls.Common;
 using Jxls.Logging;
+using Jxls.Npoi.Optimization;
 using Jxls.Npoi.Security;
 using Jxls.Util;
 using NPOI.SS.UserModel;
@@ -21,6 +22,7 @@ namespace Jxls.Transform.Npoi
         public WorkbookThemeOptions? ThemeOptions { get; set; }
         public PrivacyScrubOptions? PrivacyScrubOptions { get; set; }
         public SensitivityLabelOptions? SensitivityLabel { get; set; }
+        public WorkbookOptimizationOptions? OptimizationOptions { get; set; }
 
         public ITransformer Create(
             Stream template,
@@ -71,6 +73,10 @@ namespace Jxls.Transform.Npoi
                 if (SensitivityLabel != null)
                 {
                     npoiTransformer.SensitivityLabel = SensitivityLabel;
+                }
+                if (OptimizationOptions != null)
+                {
+                    npoiTransformer.OptimizationOptions = OptimizationOptions;
                 }
             }
             return transformer;

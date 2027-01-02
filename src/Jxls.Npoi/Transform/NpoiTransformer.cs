@@ -8,6 +8,7 @@ using Jxls.Builder;
 using Jxls.Command;
 using Jxls.Common;
 using Jxls.Logging;
+using Jxls.Npoi.Optimization;
 using Jxls.Npoi.Security;
 using NPOI.OpenXmlFormats.Spreadsheet;
 using NPOI.SS.UserModel;
@@ -40,6 +41,7 @@ namespace Jxls.Transform.Npoi
         public WorkbookThemeOptions? ThemeOptions { get; set; }
         public PrivacyScrubOptions? PrivacyScrubOptions { get; set; }
         public SensitivityLabelOptions? SensitivityLabel { get; set; }
+        public WorkbookOptimizationOptions? OptimizationOptions { get; set; }
 
         public override bool IsForwardOnly => IsStreaming;
         protected bool IsStreaming => _isSxsff;
@@ -432,7 +434,7 @@ namespace Jxls.Transform.Npoi
                 Workbook.ForceFormulaRecalculation = true;
             }
             bool hasThreadedComments = Command.Npoi.ThreadedCommentCommand.HasPendingComments(Workbook);
-            if (ThemeOptions != null || hasThreadedComments || PrivacyScrubOptions != null || SensitivityLabel != null || SigningCertificate != null)
+            if (ThemeOptions != null || hasThreadedComments || PrivacyScrubOptions != null || SensitivityLabel != null || OptimizationOptions != null || SigningCertificate != null)
             {
                 using var stage1Buffer = new MemoryStream();
                 Workbook.Write(stage1Buffer, leaveOpen: true);
@@ -442,6 +444,7 @@ namespace Jxls.Transform.Npoi
                 MemoryStream? themeBuffer = null;
                 MemoryStream? tcBuffer = null;
                 MemoryStream? scrubBuffer = null;
+                MemoryStream? optBuffer = null;
                 MemoryStream? signedBuffer = null;
                 try
                 {
@@ -474,6 +477,14 @@ namespace Jxls.Transform.Npoi
                         current = scrubBuffer;
                     }
 
+                    if (OptimizationOptions != null)
+                    {
+                        optBuffer = new MemoryStream();
+                        JxlsWorkbookOptimizer.Optimize(current, optBuffer, OptimizationOptions);
+                        optBuffer.Position = 0;
+                        current = optBuffer;
+                    }
+
                     if (SigningCertificate != null)
                     {
                         if (!string.IsNullOrEmpty(OutputPassword))
@@ -502,6 +513,7 @@ namespace Jxls.Transform.Npoi
                     themeBuffer?.Dispose();
                     tcBuffer?.Dispose();
                     scrubBuffer?.Dispose();
+                    optBuffer?.Dispose();
                     signedBuffer?.Dispose();
                 }
             }
