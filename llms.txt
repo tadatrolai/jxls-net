@@ -78,6 +78,10 @@ Place JXLS commands inside **Excel cell comments** (notes) on the top-left cell 
 | `jx:image` | `src`, `lastCell` | `imageType` (`PNG`/`JPEG`/`EMF`/`WMF`/`PICT`/`DIB`) | `jx:image(src="logoBytes" imageType="PNG" lastCell="B4")` |
 | `jx:autoRowHeight` | `lastCell` | — | `jx:autoRowHeight(lastCell="D3")` |
 | `jx:updateCell` | `updater`, `lastCell` | — | `jx:updateCell(updater="myUpdater" lastCell="B3")` |
+| `jx:style` | `lastCell` | `bg`, `fontColor`, `bold`, `italic`, `underline`, `dataFormat`, `condition` | `jx:style(lastCell="D2" bg="${x.Qty < 0 ? '#FFEBEE' : '#E8F5E9'}" bold="true")` |
+| `jx:validation` | `lastCell` | `type`, `items`, `formula`, `min`, `max`, `promptTitle`, `errorMessage`, `allowBlank` | `jx:validation(lastCell="C2" type="list" items="${statuses}")` |
+| `jx:sparkline` | `dataRange`, `lastCell` | `type` (`line`/`column`/`stacked`), `color`, `negativeColor`, `markers`, `highPoint`, `lowPoint` | `jx:sparkline(lastCell="H2" dataRange="B2:G2" type="column" color="#1565C0")` |
+| `jx:html` | `lastCell` | `value` | `jx:html(lastCell="C2" value="${item.DescriptionHtml}")` |
 
 ---
 

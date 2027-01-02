@@ -5,6 +5,22 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.0.0] - 2027-01-02
+
+### Added
+- **Reverse Excel Data Reader (`Jxls.Npoi.Reader` — New NuGet Package #7)**:
+  - `ExcelReader.FromTemplate<T>(templateStream)` auto-infers column mappings and footer stop markers directly from JXLS templates (`jx:each` + `${var.Prop}`), enabling 100% lossless round-trip export & import without separate XML configs.
+  - `ExcelReader.For<T>()` supports `[ExcelColumn("Header", Required = true)]` attributes, fluent `.Map(...)` / `.MapColumn(...)` overrides, custom validators, and encrypted `.xlsx` input (`.WithPassword(...)`).
+  - `ExcelReadResult<T>` returns strongly-typed `Data` alongside detailed per-cell `ExcelReadError` entries (`SheetName`, `RowNumber`, `ColumnLetter`, `PropertyName`, `RawValue`, `Message`).
+- **Dynamic Native Excel Sparklines (`jx:sparkline`)**:
+  - `SparklineCommand` (`jx:sparkline`) and automatic `SparklinePreWriteAction` inject standard Excel 2010+ OOXML `<x14:sparklineGroups>` (`line`, `column`, `stacked` with custom series/negative/high/low/marker colors) and automatically shift `dataRange` per expanded row inside `jx:each`.
+- **Rich Text & HTML-to-Cell (`jx:html`)**:
+  - `HtmlCommand` (`jx:html`) and pure-managed `HtmlRichTextParser` convert HTML (`<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<s>`, `<br>`, `<p>`, `<ul><li>`, `<span style="color:#...; font-size:...; font-family:...">`) into `XSSFRichTextString` / `HSSFRichTextString` with per-workbook font caching and automatic `WrapText`.
+  - Built-in XSS/HTML-bomb guard strips `<script>`, `<style>`, `<iframe>`, `<object>` blocks and enforces `MaxNestingDepth = 16` and Excel's 32,767-char cell limit.
+- **Workbook Diff & Snapshot Regression (`JxlsWorkbookDiff` + `jxls diff` CLI)**:
+  - `JxlsWorkbookDiff.Compare` / `CompareFiles` compares two `.xlsx`/`.xls` workbooks cell-by-cell (added/removed sheets, values with `NumericTolerance`, formulas, styles, merged regions) with Console, JSON, and Markdown PR-comment formatters.
+  - Added `jxls diff <expected.xlsx> <actual.xlsx> [--ignore-styles] [--tolerance 0.001] [--json|--markdown]` CLI command with CI exit codes (`0` identical, `1` differences, `2` usage/IO error).
+
 ## [4.2.0] - 2027-01-02
 
 ### Added

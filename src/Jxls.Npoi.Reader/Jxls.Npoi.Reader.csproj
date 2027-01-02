@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <RootNamespace>Jxls.Npoi.Reader</RootNamespace>
+    <AssemblyName>Jxls.Npoi.Reader</AssemblyName>
+    <PackageId>Jxls.Npoi.Reader</PackageId>
+    <Description>Pure-managed reverse Excel data reader for Jxls.Net (Jxls.Npoi): extract strongly-typed POCOs from .xlsx/.xls files via JXLS template auto-inference, attributes, or fluent mapping with per-cell validation errors.</Description>
+    <PackageTags>$(PackageTags);reader;import;excel-to-poco;reverse-template;validation</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jxls.Npoi\Jxls.Npoi.csproj" />
+  </ItemGroup>
+</Project>

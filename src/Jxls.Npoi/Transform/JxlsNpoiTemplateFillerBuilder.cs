@@ -21,6 +21,9 @@ namespace Jxls.Transform.Npoi
             WithCommand(CommentCommand.CommandName, typeof(CommentCommand));
             WithCommand(StyleCommand.CommandName, typeof(StyleCommand));
             WithCommand(ValidationCommand.CommandName, typeof(ValidationCommand));
+            WithCommand(SparklineCommand.CommandName, typeof(SparklineCommand));
+            WithCommand(HtmlCommand.CommandName, typeof(HtmlCommand));
+            WithPreWriteAction(new SparklinePreWriteAction());
             WithSheetCreator(new NpoiSheetCreator());
         }
 

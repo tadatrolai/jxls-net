@@ -1,9 +1,11 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using Jxls.Common;
+using Jxls.Npoi.Diff;
 using Jxls.Npoi.Export;
 using Jxls.Transform.Npoi;
 using Jxls.Validation.Npoi;
@@ -41,6 +43,7 @@ namespace Jxls.Cli
             {
                 "validate" => RunValidate(args.Skip(1).ToArray(), stdout, stderr),
                 "fill" => RunFill(args.Skip(1).ToArray(), stdout, stderr),
+                "diff" => RunDiff(args.Skip(1).ToArray(), stdout, stderr),
                 _ => Fail(stderr, $"Unknown command '{args[0]}'. Run 'jxls --help' for usage.", 2)
             };
         }
@@ -205,13 +208,97 @@ namespace Jxls.Cli
             }
         }
 
+        private static int RunDiff(string[] args, TextWriter stdout, TextWriter stderr)
+        {
+            if (args.Length < 2)
+            {
+                return Fail(stderr, "Missing file paths. Usage: jxls diff <expected.xlsx> <actual.xlsx> [--ignore-styles] [--ignore-formulas] [--ignore-merges] [--tolerance 0.001] [--json|--markdown]", 2);
+            }
+
+            string expectedPath = args[0];
+            string actualPath = args[1];
+            bool outputJson = false;
+            bool outputMarkdown = false;
+            var options = new WorkbookDiffOptions();
+
+            for (int i = 2; i < args.Length; i++)
+            {
+                switch (args[i])
+                {
+                    case "--ignore-styles":
+                        options.IgnoreStyles = true;
+                        break;
+                    case "--ignore-formulas":
+                        options.IgnoreFormulas = true;
+                        break;
+                    case "--ignore-merges":
+                        options.IgnoreMergedRegions = true;
+                        break;
+                    case "--tolerance" when i + 1 < args.Length:
+                        if (!double.TryParse(args[++i], NumberStyles.Any, CultureInfo.InvariantCulture, out double tol) || tol < 0)
+                        {
+                            return Fail(stderr, "Invalid --tolerance value. Expected a non-negative number.", 2);
+                        }
+                        options.NumericTolerance = tol;
+                        break;
+                    case "--ignore-sheets" when i + 1 < args.Length:
+                        foreach (var s in args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            options.IgnoreSheetNames.Add(s.Trim());
+                        }
+                        break;
+                    case "--json":
+                        outputJson = true;
+                        break;
+                    case "--markdown" or "--md":
+                        outputMarkdown = true;
+                        break;
+                    default:
+                        return Fail(stderr, $"Unknown option '{args[i]}'.", 2);
+                }
+            }
+
+            if (!File.Exists(expectedPath))
+            {
+                return Fail(stderr, $"Expected workbook not found: {expectedPath}", 2);
+            }
+            if (!File.Exists(actualPath))
+            {
+                return Fail(stderr, $"Actual workbook not found: {actualPath}", 2);
+            }
+
+            try
+            {
+                var result = JxlsWorkbookDiff.CompareFiles(expectedPath, actualPath, options);
+                if (outputJson)
+                {
+                    stdout.WriteLine(result.ToJson(indented: true));
+                }
+                else if (outputMarkdown)
+                {
+                    stdout.WriteLine(result.ToMarkdown());
+                }
+                else
+                {
+                    stdout.WriteLine(result.ToConsoleTable());
+                }
+
+                return result.AreIdentical ? 0 : 1;
+            }
+            catch (Exception ex)
+            {
+                return Fail(stderr, $"Failed to compare workbooks: {ex.Message}", 2);
+            }
+        }
+
         private static void PrintUsage(TextWriter stdout)
         {
-            stdout.WriteLine("Jxls.Net CLI — Validate and fill JXLS Excel templates.");
+            stdout.WriteLine("Jxls.Net CLI — Validate, fill, and diff JXLS Excel templates.");
             stdout.WriteLine();
             stdout.WriteLine("Usage:");
             stdout.WriteLine("  jxls validate <template.xlsx> [--data sample.json] [--extra-commands qr,barcode] [--json] [--allow-no-area]");
             stdout.WriteLine("  jxls fill <template.xlsx> --data <data.json> --out <output.xlsx|html|csv|json|md> [--format xlsx|html|csv|json|md]");
+            stdout.WriteLine("  jxls diff <expected.xlsx> <actual.xlsx> [--ignore-styles] [--ignore-formulas] [--ignore-merges] [--tolerance 0.001] [--json|--markdown]");
             stdout.WriteLine("  jxls --version | --help");
         }
 

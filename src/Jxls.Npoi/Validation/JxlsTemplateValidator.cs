@@ -38,7 +38,9 @@ namespace Jxls.Validation.Npoi
             PageBreakCommand.CommandName,
             CommentCommand.CommandName,
             StyleCommand.CommandName,
-            ValidationCommand.CommandName
+            ValidationCommand.CommandName,
+            SparklineCommand.CommandName,
+            HtmlCommand.CommandName
         };
 
         /// <summary>

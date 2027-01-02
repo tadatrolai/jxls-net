@@ -13,8 +13,15 @@
 
 ## Features
 
-- **100% Declarative Excel Templates**: `jx:area`, `jx:each` (`select`, `orderBy`, `groupBy`, `groupOutline`, `collapseOutline`, `direction="RIGHT"`, `multisheet`), `jx:if` (`ifArea` / `elseArea`), `jx:grid`, `jx:updateCell`, `jx:mergeCells`, `jx:areaColumnMerge`, `jx:autoRowHeight`, `jx:image`, `jx:pageBreak`, `jx:comment`.
-- **Enterprise Visual & Reporting Features**: Cross-platform diagonal text/image **Watermarks** (`.WithWatermark`), **Conditional Formatting** contiguous range auto-expansion, **AutoFilter** auto-expansion (`.WithAutoFilter`), **Outline Row Grouping**, **Internal Sheet Hyperlinks** (`util.SheetLink`), **Smart Ranges** (Charts, Named Ranges, Pivot Tables), **Dynamic Print Setup** (`.WithAutoPrintArea`, `.WithRepeatingRows`, `.WithHeaderFooterEvaluation`), **Sheet Protection** (`.WithSheetProtection`), **QR / 1D Barcode** (`Jxls.Npoi.Barcodes`), **Template Linter & CI/CD CLI** (`JxlsTemplateValidator` & `Jxls.Cli`), and pure-managed **Excel-to-PDF Export** (`Jxls.Npoi.Pdf`).
+- **100% Declarative Excel Templates**: `jx:area`, `jx:each` (`select`, `orderBy`, `groupBy`, `groupOutline`, `collapseOutline`, `direction="RIGHT"`, `multisheet`), `jx:if` (`ifArea` / `elseArea`), `jx:grid`, `jx:updateCell`, `jx:mergeCells`, `jx:areaColumnMerge`, `jx:autoRowHeight`, `jx:image`, `jx:pageBreak`, `jx:comment`, `jx:style`, `jx:validation`, `jx:sparkline`, `jx:html`.
+- **Enterprise Visual, Security & Reporting Features (v4.1–v5.0)**:
+  - **PDF v2 (`Jxls.Npoi.Pdf`)**: Pure-managed Unicode TrueType (`CIDFontType2` + `/ToUnicode` CMap for Vietnamese/CJK), JPEG/PNG XObjects (`jx:image`, `jx:qr`, `jx:barcode`), diagonal watermarks, and print headers/footers.
+  - **AES `.xlsx` Encryption**: `.WithTemplatePassword(...)` & `.WithEncryption(...)` (Agile/Standard OOXML encryption, works with both `XSSF` and `SXSSF`).
+  - **Multi-Format Export & Workbook Composition**: Export templates directly to **HTML5**, **CSV** (RFC 4180 + UTF-8 BOM), **JSON**, and **Markdown** (`BuildAndFillToHtml/Csv/Json/Markdown`), plus `JxlsWorkbookComposer` (`Merge`, `SplitBySheet`, `SplitToZip`).
+  - **Zero-Buffering Streaming**: Stream `IDataReader` / `DbDataReader` and `IAsyncEnumerable<T>` directly into `SXSSF` with `CancellationToken` support.
+  - **Reverse Template Reader (`Jxls.Npoi.Reader`)**: Auto-infer import schemas directly from JXLS templates (`ExcelReader.FromTemplate<T>`) with per-cell validation errors.
+  - **CI/CD Linter & Snapshot Diff (`Jxls.Cli`)**: `jxls validate`, `jxls fill --format xlsx|html|csv|json|md`, and `jxls diff` (Console/JSON/Markdown + numeric tolerance).
+  - **Excel-Native Polish**: Excel Table (`XSSFTable`) auto-expansion, dynamic `jx:style` & `jx:validation` (>255-char auto-spill + cascading `INDIRECT`), `jx:sparkline`, `jx:html` RichText, pure-managed `.WithAutoFitColumns()`, `.WithDocumentProperties(...)`, `.WithWatermark(...)`, `.WithAutoFilter(...)`, and `Jxls.Npoi.Barcodes`.
 - **Automatic Excel Formula Expansion**: `SUM(B3)` automatically rewrites to `SUM(B3:B102)` after dynamic row/column expansion (`StandardFormulaProcessor` & `FastFormulaProcessor`).
 - **Full `.xlsx`, `.xls`, and `SXSSF` Streaming Support**: Powered by **NPOI 2.8.1** (Apache-2.0).
 - **Sandboxed Expression Engine**: Powered by **DynamicExpresso.Core** (MIT) — supports POCOs, `IDictionary<string, object?>`, `ExpandoObject`, nested properties, arithmetic/ternary, and case-insensitive lookup (existing Java JXLS templates like `${emp.name}` work directly with C# `Employee.Name`).
