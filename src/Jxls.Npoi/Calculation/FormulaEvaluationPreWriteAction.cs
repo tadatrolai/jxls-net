@@ -66,6 +66,12 @@ namespace Jxls.Npoi.Calculation
             var evaluator = workbook.GetCreationHelper().CreateFormulaEvaluator();
             evaluator.ClearAllCachedResultValues();
 
+            if (options.RegisterModernPolyfills)
+            {
+                DynamicArrayEvaluator.EvaluateWorkbook(workbook, options);
+                evaluator.ClearAllCachedResultValues();
+            }
+
             for (int s = 0; s < workbook.NumberOfSheets; s++)
             {
                 ISheet sheet = workbook.GetSheetAt(s);

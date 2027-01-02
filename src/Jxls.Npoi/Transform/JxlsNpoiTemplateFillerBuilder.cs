@@ -33,10 +33,14 @@ namespace Jxls.Transform.Npoi
             WithCommand(PivotCommand.CommandName, typeof(PivotCommand));
             WithCommand(LockCommand.CommandName, typeof(LockCommand));
             WithCommand(HyperlinkCommand.CommandName, typeof(HyperlinkCommand));
+            WithCommand(ShapeCommand.CommandName, typeof(ShapeCommand));
+            WithCommand(SubtotalCommand.CommandName, typeof(SubtotalCommand));
             WithPreWriteAction(new SparklinePreWriteAction());
             WithPreWriteAction(new ChartPreWriteAction());
             WithPreWriteAction(new FormatPreWriteAction());
             WithPreWriteAction(new PivotPreWriteAction());
+            WithPreWriteAction(new ShapePreWriteAction());
+            WithPreWriteAction(new SubtotalPreWriteAction());
             WithSheetCreator(new NpoiSheetCreator());
         }
 

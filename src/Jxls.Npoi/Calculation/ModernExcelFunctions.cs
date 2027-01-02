@@ -24,6 +24,7 @@ namespace Jxls.Npoi.Calculation
                 "SWITCH",
                 "TEXTJOIN",
                 "XLOOKUP",
+                "XMATCH",
                 "MAXIFS",
                 "MINIFS"
             };
@@ -34,6 +35,7 @@ namespace Jxls.Npoi.Calculation
                 new SwitchFunction(),
                 new TextJoinFunction(),
                 new XLookupFunction(),
+                new XMatchFunction(),
                 new MaxMinIfsFunction(isMax: true),
                 new MaxMinIfsFunction(isMax: false)
             };
@@ -359,6 +361,91 @@ namespace Jxls.Npoi.Calculation
                     return Deref(args[3], ec);
                 }
                 return ErrorEval.NA;
+            }
+        }
+
+        private sealed class XMatchFunction : FreeRefFunction
+        {
+            public ValueEval Evaluate(ValueEval[] args, OperationEvaluationContext ec)
+            {
+                if (args.Length < 2) return ErrorEval.VALUE_INVALID;
+                var lookupVal = Deref(args[0], ec);
+                if (lookupVal is ErrorEval e0) return e0;
+
+                var lookupItems = Flatten(args[1], ec);
+                int matchMode = 0;
+                if (args.Length >= 3 && !(args[2] is MissingArgEval))
+                {
+                    if (TryGetDouble(Deref(args[2], ec), out double mm)) matchMode = (int)mm;
+                }
+
+                int searchMode = 1;
+                if (args.Length >= 4 && !(args[3] is MissingArgEval))
+                {
+                    if (TryGetDouble(Deref(args[3], ec), out double sm)) searchMode = (int)sm;
+                }
+
+                if (matchMode == 0 || matchMode == 2)
+                {
+                    int start = searchMode == -1 ? lookupItems.Count - 1 : 0;
+                    int end = searchMode == -1 ? -1 : lookupItems.Count;
+                    int step = searchMode == -1 ? -1 : 1;
+
+                    string? wildcardPattern = null;
+                    if (matchMode == 2)
+                    {
+                        string raw = lookupVal is BlankEval ? string.Empty : OperandResolver.CoerceValueToString(lookupVal);
+                        wildcardPattern = "^" + System.Text.RegularExpressions.Regex.Escape(raw)
+                            .Replace("\\*", ".*")
+                            .Replace("\\?", ".") + "$";
+                    }
+
+                    for (int i = start; i != end; i += step)
+                    {
+                        if (matchMode == 2 && wildcardPattern != null)
+                        {
+                            string candidate = lookupItems[i] is BlankEval ? string.Empty : OperandResolver.CoerceValueToString(lookupItems[i]);
+                            if (System.Text.RegularExpressions.Regex.IsMatch(candidate, wildcardPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                            {
+                                return new NumberEval(i + 1);
+                            }
+                        }
+                        else if (ValuesEqual(lookupItems[i], lookupVal))
+                        {
+                            return new NumberEval(i + 1);
+                        }
+                    }
+                    return ErrorEval.NA;
+                }
+
+                // Approximate match: -1 (exact or next smaller), 1 (exact or next larger)
+                if (!TryGetDouble(lookupVal, out double targetNum))
+                {
+                    return ErrorEval.NA;
+                }
+
+                int bestIdx = -1;
+                double bestVal = matchMode == -1 ? double.NegativeInfinity : double.PositiveInfinity;
+                for (int i = 0; i < lookupItems.Count; i++)
+                {
+                    if (!TryGetDouble(lookupItems[i], out double itemNum)) continue;
+                    if (Math.Abs(itemNum - targetNum) < 1e-12)
+                    {
+                        return new NumberEval(i + 1);
+                    }
+                    if (matchMode == -1 && itemNum < targetNum && itemNum > bestVal)
+                    {
+                        bestVal = itemNum;
+                        bestIdx = i;
+                    }
+                    else if (matchMode == 1 && itemNum > targetNum && itemNum < bestVal)
+                    {
+                        bestVal = itemNum;
+                        bestIdx = i;
+                    }
+                }
+
+                return bestIdx >= 0 ? new NumberEval(bestIdx + 1) : ErrorEval.NA;
             }
         }
 

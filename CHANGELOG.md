@@ -5,6 +5,23 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.2.0] - 2027-01-02
+
+### Added
+- **Excel 365 Dynamic Arrays & Formula Dependency Auditor (`DynamicArrayEvaluator`, `JxlsFormulaAuditor`, `ModernExcelFunctions`)**:
+  - Pure-managed evaluation for Excel 365 dynamic array functions: `UNIQUE`, `SORT`, `FILTER`, `SEQUENCE`, `TEXTSPLIT`, `VSTACK`, `HSTACK`, `LET`, and `XMATCH` (with `_xlfn.` support, nested composition like `=LET(hi, FILTER(...), SORT(hi, 2, -1))`, automatic 2D spill, and `#SPILL!` collision detection).
+  - Added `XMATCH` polyfill to `ModernExcelFunctions` and wired `DynamicArrayEvaluator` into `FormulaEvaluationPreWriteAction`.
+  - `JxlsFormulaAuditor.Audit(IWorkbook)`: constructs Precedents/Dependents graphs, detects Circular References via 3-color DFS, and reports formula errors (`#DIV/0!`, `#REF!`, `#NAME?`, `#VALUE!`, `#N/A`, `#SPILL!`, `#CALC!`).
+- **Goal Seek & What-If Sensitivity Data Tables (`JxlsGoalSeek`, `JxlsWhatIfSolver`)**:
+  - `JxlsGoalSeek.Solve(...)`: hybrid Secant + Brent's method solver supporting linear and non-linear financial models (e.g., `PMT`/`NPV` rate solving) with `MaxIterations`, `Tolerance`, optional `[MinValue, MaxValue]` bounds, and automatic rollback on failure.
+  - `JxlsWhatIfSolver.RunOneVariableTable(...)`, `RunTwoVariableTable(...)`, and `WriteTwoVariableTableToSheet(...)`: computes 1D and 2D sensitivity matrices while restoring original workbook input cells intact.
+- **Declarative Shapes, Callouts & KPI Cards (`jx:shape`)**:
+  - `ShapeCommand` (`jx:shape(type="roundRect|rect|callout|arrowRight|arrowLeft|ellipse|banner|diamond|star5" text="${...}" fill="#1E3A8A" textColor="#FFFFFF" borderColor="#0F172A" fontSize="14" bold="true" lastCell="D4")`) + `ShapePreWriteAction` generating native OOXML `XSSFSimpleShape` DrawingML objects.
+- **Declarative Subtotals & Multi-Level Outlining (`jx:subtotal`)**:
+  - `SubtotalCommand` (`jx:subtotal(function="SUM|AVERAGE|COUNT|COUNTA|MAX|MIN" range="B2:B2" label="Subtotal" ignoreHidden="false" groupOutline="true" collapse="false" lastCell="C3")`) + `SubtotalPreWriteAction` generating native Excel `SUBTOTAL(9/109, ...)` formulas across dynamically expanded `jx:each` ranges and collapsible Excel row outline groups.
+- **Validator**:
+  - Registered `shape` and `subtotal` in `JxlsTemplateValidator.BuiltInCommands`.
+
 ## [6.1.0] - 2027-01-02
 
 ### Added
