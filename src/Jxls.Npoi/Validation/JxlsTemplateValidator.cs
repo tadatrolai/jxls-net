@@ -43,7 +43,9 @@ namespace Jxls.Validation.Npoi
             HtmlCommand.CommandName,
             ChartCommand.CommandName,
             FormatCommand.CommandName,
-            CheckboxCommand.CommandName
+            CheckboxCommand.CommandName,
+            PivotCommand.CommandName,
+            LockCommand.CommandName
         };
 
         /// <summary>

@@ -115,6 +115,43 @@ namespace Jxls.Npoi.Pdf
         /// </summary>
         public string? WatermarkText { get; set; }
 
+        /// <summary>
+        /// Emits PDF Bookmarks / Outlines (one entry per exported worksheet) in the PDF navigation panel.
+        /// Defaults to <c>true</c>.
+        /// </summary>
+        public bool IncludeBookmarks { get; set; } = true;
+
+        /// <summary>
+        /// Renders Excel 2010+ Sparklines (<c>&lt;x14:sparklineGroups&gt;</c> / <c>jx:sparkline</c>) as crisp
+        /// vector line, column, or stacked (win/loss) graphics inside their target cells.
+        /// Defaults to <c>true</c>.
+        /// </summary>
+        public bool IncludeSparklines { get; set; } = true;
+
+        /// <summary>
+        /// Optional PDF Document Title metadata (<c>/Info /Title</c>). When <c>null</c>, auto-populated from
+        /// workbook CoreProperties (<c>Title</c>) if available.
+        /// </summary>
+        public string? Title { get; set; }
+
+        /// <summary>
+        /// Optional PDF Document Author metadata (<c>/Info /Author</c>). When <c>null</c>, auto-populated from
+        /// workbook CoreProperties (<c>Creator</c>) if available.
+        /// </summary>
+        public string? Author { get; set; }
+
+        /// <summary>
+        /// Optional PDF Document Subject metadata (<c>/Info /Subject</c>). When <c>null</c>, auto-populated from
+        /// workbook CoreProperties (<c>Subject</c>) if available.
+        /// </summary>
+        public string? Subject { get; set; }
+
+        /// <summary>
+        /// Optional PDF Document Keywords metadata (<c>/Info /Keywords</c>). When <c>null</c>, auto-populated from
+        /// workbook CoreProperties (<c>Keywords</c>) if available.
+        /// </summary>
+        public string? Keywords { get; set; }
+
         internal (float Width, float Height) ResolveDimensions(bool isLandscape)
         {
             float w, h;

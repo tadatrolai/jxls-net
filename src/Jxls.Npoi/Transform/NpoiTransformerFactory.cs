@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography.X509Certificates;
 using Jxls.Builder;
 using Jxls.Common;
 using Jxls.Logging;
+using Jxls.Npoi.Security;
 using Jxls.Util;
 using NPOI.SS.UserModel;
 
@@ -14,6 +16,8 @@ namespace Jxls.Transform.Npoi
         public string? TemplatePassword { get; set; }
         public string? OutputPassword { get; set; }
         public bool UseAgileEncryption { get; set; } = true;
+        public MacroPolicy MacroPolicy { get; set; } = MacroPolicy.Preserve;
+        public X509Certificate2? SigningCertificate { get; set; }
 
         public ITransformer Create(
             Stream template,
@@ -22,7 +26,19 @@ namespace Jxls.Transform.Npoi
             IList<ITemplateProcessor> templatePreprocessors,
             IJxlsLogger logger)
         {
-            IWorkbook workbook = OpenWorkbook(template, TemplatePassword);
+            Stream effectiveTemplate = WorkbookMacroHelper.ApplyMacroPolicy(template, MacroPolicy);
+            IWorkbook workbook;
+            try
+            {
+                workbook = OpenWorkbook(effectiveTemplate, TemplatePassword);
+            }
+            finally
+            {
+                if (!ReferenceEquals(effectiveTemplate, template))
+                {
+                    effectiveTemplate.Dispose();
+                }
+            }
             foreach (var tp in templatePreprocessors)
             {
                 tp.Process(workbook, streaming, logger);
@@ -30,10 +46,17 @@ namespace Jxls.Transform.Npoi
             ITransformer transformer = CreateTransformer(workbook, streaming);
             transformer.Logger = logger;
             transformer.SetOutputStream(outputStream);
-            if (transformer is NpoiTransformer npoiTransformer && !string.IsNullOrEmpty(OutputPassword))
+            if (transformer is NpoiTransformer npoiTransformer)
             {
-                npoiTransformer.OutputPassword = OutputPassword;
-                npoiTransformer.UseAgileEncryption = UseAgileEncryption;
+                if (!string.IsNullOrEmpty(OutputPassword))
+                {
+                    npoiTransformer.OutputPassword = OutputPassword;
+                    npoiTransformer.UseAgileEncryption = UseAgileEncryption;
+                }
+                if (SigningCertificate != null)
+                {
+                    npoiTransformer.SigningCertificate = SigningCertificate;
+                }
             }
             return transformer;
         }

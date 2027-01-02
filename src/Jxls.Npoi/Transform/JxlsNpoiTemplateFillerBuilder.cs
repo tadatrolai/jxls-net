@@ -1,4 +1,5 @@
 using System;
+using System.Security.Cryptography.X509Certificates;
 using Jxls.Builder;
 using Jxls.Command.Npoi;
 using Jxls.Common;
@@ -29,9 +30,12 @@ namespace Jxls.Transform.Npoi
             WithCommand(ChartCommand.CommandName, typeof(ChartCommand));
             WithCommand(FormatCommand.CommandName, typeof(FormatCommand));
             WithCommand(CheckboxCommand.CommandName, typeof(CheckboxCommand));
+            WithCommand(PivotCommand.CommandName, typeof(PivotCommand));
+            WithCommand(LockCommand.CommandName, typeof(LockCommand));
             WithPreWriteAction(new SparklinePreWriteAction());
             WithPreWriteAction(new ChartPreWriteAction());
             WithPreWriteAction(new FormatPreWriteAction());
+            WithPreWriteAction(new PivotPreWriteAction());
             WithSheetCreator(new NpoiSheetCreator());
         }
 
@@ -206,5 +210,36 @@ namespace Jxls.Transform.Npoi
             if (string.IsNullOrWhiteSpace(sheetName)) throw new ArgumentException("Sheet name must not be empty.", nameof(sheetName));
             return WithSheetView(configure, sheetName);
         }
+
+        /// <summary>
+        /// Digitally signs the generated <c>.xlsx</c> output workbook using OOXML XML-DSig
+        /// (<c>/_xmlsignatures/sig1.xml</c>) with <paramref name="certificate"/> (RSA-SHA256 / ECDSA-SHA256).
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithDigitalSignature(X509Certificate2 certificate)
+        {
+            if (certificate == null) throw new ArgumentNullException(nameof(certificate));
+            _transformerFactory.SigningCertificate = certificate;
+            return this;
+        }
+
+        /// <summary>
+        /// Controls how VBA macros (<c>xl/vbaProject.bin</c>) inside <c>.xlsm</c> templates are handled:
+        /// <see cref="MacroPolicy.Preserve"/>, <see cref="MacroPolicy.Strip"/>, or <see cref="MacroPolicy.Reject"/>.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithMacroPolicy(MacroPolicy policy)
+        {
+            _transformerFactory.MacroPolicy = policy;
+            return this;
+        }
+
+        /// <summary>
+        /// Locks workbook structure (preventing adding, deleting, renaming, hiding, or reordering worksheets)
+        /// and/or workbook windows, with an optional workbook protection password.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithWorkbookProtection(
+            string? password = null,
+            bool lockStructure = true,
+            bool lockWindows = false)
+            => WithPreWriteAction(new WorkbookProtectionPreWriteAction(password, lockStructure, lockWindows));
     }
 }

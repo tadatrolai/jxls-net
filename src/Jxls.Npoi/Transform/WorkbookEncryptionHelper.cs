@@ -105,6 +105,22 @@ namespace Jxls.Transform.Npoi
             workbook.Write(plainBuffer, leaveOpen: true);
             plainBuffer.Position = 0;
 
+            WriteEncryptedStream(plainBuffer, outputStream, password, useAgileEncryption);
+        }
+
+        /// <summary>
+        /// Encrypts an already-serialized OOXML package stream into <paramref name="outputStream"/>.
+        /// </summary>
+        public static void WriteEncryptedStream(
+            Stream plainPackageStream,
+            Stream outputStream,
+            string password,
+            bool useAgileEncryption = true)
+        {
+            if (plainPackageStream == null) throw new ArgumentNullException(nameof(plainPackageStream));
+            if (outputStream == null) throw new ArgumentNullException(nameof(outputStream));
+            if (string.IsNullOrEmpty(password)) throw new ArgumentException("Encryption password cannot be null or empty.", nameof(password));
+
             // 2. Encrypt the OOXML package into a POIFSFileSystem container
             var poifs = new POIFSFileSystem();
             var mode = useAgileEncryption ? EncryptionMode.Agile : EncryptionMode.Standard;
@@ -112,7 +128,7 @@ namespace Jxls.Transform.Npoi
             Encryptor encryptor = info.Encryptor;
             encryptor.ConfirmPassword(password);
 
-            using (var opc = OPCPackage.Open(plainBuffer))
+            using (var opc = OPCPackage.Open(plainPackageStream))
             using (Stream encryptedDataStream = encryptor.GetDataStream(poifs))
             {
                 opc.Save(encryptedDataStream);

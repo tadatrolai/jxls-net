@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Xml.Linq;
 using Jxls.Npoi.Pdf.Internal;
 using NPOI.HSSF.UserModel;
 using NPOI.HSSF.Util;
@@ -75,6 +77,7 @@ namespace Jxls.Npoi.Pdf
             bool explicitCustomFont = !string.IsNullOrWhiteSpace(options.FontFilePath) || options.FontStream != null;
             TrueTypeFontData? unicodeFont = ResolveUnicodeFont(options);
             var writer = new PdfDocumentWriter(options.CompressStreams, unicodeFont, forceUnicodeForAscii: explicitCustomFont);
+            PopulateMetadata(workbook, writer, options);
 
             var targetSheets = ResolveTargetSheets(workbook, options);
             var pageSheets = new List<ISheet>();
@@ -82,6 +85,10 @@ namespace Jxls.Npoi.Pdf
             {
                 int before = writer.PageCount;
                 RenderSheet(workbook, sheet, formatter, writer, options);
+                if (options.IncludeBookmarks && writer.PageCount > before)
+                {
+                    writer.AddBookmark(sheet.SheetName, before);
+                }
                 for (int p = before; p < writer.PageCount; p++)
                 {
                     pageSheets.Add(sheet);
@@ -496,6 +503,255 @@ namespace Jxls.Npoi.Pdf
             {
                 RenderSheetImages(sheet, writer, colX, colWidths, maxCol, rowPlacements, lastRow);
             }
+
+            if (options.IncludeSparklines)
+            {
+                RenderSheetSparklines(workbook, sheet, colX, colWidths, maxCol, rowPlacements);
+            }
+        }
+
+        private static void PopulateMetadata(IWorkbook workbook, PdfDocumentWriter writer, PdfExportOptions options)
+        {
+            string? title = options.Title;
+            string? author = options.Author;
+            string? subject = options.Subject;
+            string? keywords = options.Keywords;
+
+            if (workbook is XSSFWorkbook xssfWorkbook)
+            {
+                try
+                {
+                    var core = xssfWorkbook.GetProperties()?.CoreProperties;
+                    if (core != null)
+                    {
+                        title ??= core.Title;
+                        author ??= core.Creator;
+                        subject ??= core.Subject;
+                        keywords ??= core.Keywords;
+                    }
+                }
+                catch
+                {
+                    // Best-effort metadata extraction
+                }
+            }
+
+            writer.Title = title;
+            writer.Author = author;
+            writer.Subject = subject;
+            writer.Keywords = keywords;
+        }
+
+        private static void RenderSheetSparklines(
+            IWorkbook workbook,
+            ISheet sheet,
+            float[] colX,
+            float[] colWidths,
+            int maxCol,
+            Dictionary<int, (PdfPage Page, float YTop, float RowH)> rowPlacements)
+        {
+            if (sheet is not XSSFSheet xssfSheet)
+            {
+                return;
+            }
+
+            var extLst = xssfSheet.GetCTWorksheet()?.extLst;
+            if (extLst == null || extLst.ext == null || extLst.ext.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var ext in extLst.ext)
+            {
+                string? rawXml = ext?.Any;
+                if (string.IsNullOrWhiteSpace(rawXml) || rawXml!.IndexOf("sparklineGroups", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var doc = XDocument.Parse(rawXml);
+                    foreach (var groupEl in doc.Descendants().Where(e => e.Name.LocalName == "sparklineGroup"))
+                    {
+                        string type = (groupEl.Attribute("type")?.Value ?? "line").Trim().ToLowerInvariant();
+                        string? seriesHex = groupEl.Elements().FirstOrDefault(e => e.Name.LocalName == "colorSeries")?.Attribute("rgb")?.Value;
+                        string? negHex = groupEl.Elements().FirstOrDefault(e => e.Name.LocalName == "colorNegative")?.Attribute("rgb")?.Value;
+                        var (sr, sg, sb) = ParseHexColor(seriesHex, 0.216f, 0.376f, 0.573f); // #376092
+                        var (nr, ng, nb) = ParseHexColor(negHex, 0.816f, 0.0f, 0.0f);       // #D00000
+
+                        foreach (var spEl in groupEl.Descendants().Where(e => e.Name.LocalName == "sparkline"))
+                        {
+                            string? formula = spEl.Elements().FirstOrDefault(e => e.Name.LocalName == "f")?.Value?.Trim();
+                            string? sqref = spEl.Elements().FirstOrDefault(e => e.Name.LocalName == "sqref")?.Value?.Trim();
+                            if (string.IsNullOrEmpty(formula) || string.IsNullOrEmpty(sqref))
+                            {
+                                continue;
+                            }
+
+                            var loc = new CellReference(sqref);
+                            if (loc.Col < 0 || loc.Col >= maxCol || !rowPlacements.TryGetValue(loc.Row, out var placement))
+                            {
+                                continue;
+                            }
+
+                            var values = ReadNumericSeries(workbook, sheet, formula!);
+                            if (values.Count == 0)
+                            {
+                                continue;
+                            }
+
+                            float pad = 2f;
+                            float x = colX[loc.Col] + pad;
+                            float w = Math.Max(4f, colWidths[loc.Col] - (pad * 2f));
+                            float y = placement.YTop + pad;
+                            float h = Math.Max(4f, placement.RowH - (pad * 2f));
+
+                            DrawVectorSparkline(placement.Page, type, values, x, y, w, h, sr, sg, sb, nr, ng, nb);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Best-effort sparkline rendering
+                }
+            }
+        }
+
+        private static List<double> ReadNumericSeries(IWorkbook workbook, ISheet defaultSheet, string formula)
+        {
+            var values = new List<double>();
+            ISheet targetSheet = defaultSheet;
+            string addr = formula.Trim();
+            int bang = addr.LastIndexOf('!');
+            if (bang > 0)
+            {
+                string sheetName = addr.Substring(0, bang).Trim().Trim('\'');
+                var found = workbook.GetSheet(sheetName);
+                if (found != null) targetSheet = found;
+                addr = addr.Substring(bang + 1).Trim();
+            }
+
+            CellRangeAddress range;
+            try
+            {
+                range = CellRangeAddress.ValueOf(addr);
+            }
+            catch
+            {
+                return values;
+            }
+
+            for (int r = range.FirstRow; r <= range.LastRow; r++)
+            {
+                var row = targetSheet.GetRow(r);
+                for (int c = range.FirstColumn; c <= range.LastColumn; c++)
+                {
+                    var cell = row?.GetCell(c);
+                    if (cell == null) continue;
+                    if (cell.CellType == CellType.Numeric)
+                    {
+                        values.Add(cell.NumericCellValue);
+                    }
+                    else if (cell.CellType == CellType.Formula && cell.CachedFormulaResultType == CellType.Numeric)
+                    {
+                        values.Add(cell.NumericCellValue);
+                    }
+                }
+            }
+
+            return values;
+        }
+
+        private static void DrawVectorSparkline(
+            PdfPage page,
+            string type,
+            List<double> values,
+            float x,
+            float y,
+            float w,
+            float h,
+            float sr,
+            float sg,
+            float sb,
+            float nr,
+            float ng,
+            float nb)
+        {
+            if (values.Count == 0) return;
+
+            if (type == "column" || type == "stacked")
+            {
+                double min = Math.Min(0.0, values.Min());
+                double max = Math.Max(0.0, values.Max());
+                double span = max - min;
+                if (span < 1e-9) span = 1.0;
+
+                float slotW = w / values.Count;
+                float barW = Math.Max(1.2f, slotW * 0.72f);
+                float gap = (slotW - barW) * 0.5f;
+                float zeroY = type == "stacked"
+                    ? y + (h * 0.5f)
+                    : y + (float)((max / span) * h);
+
+                for (int i = 0; i < values.Count; i++)
+                {
+                    double v = values[i];
+                    float bx = x + (i * slotW) + gap;
+                    bool isNeg = v < 0;
+                    float cr = isNeg ? nr : sr;
+                    float cg = isNeg ? ng : sg;
+                    float cb = isNeg ? nb : sb;
+
+                    if (type == "stacked")
+                    {
+                        float halfH = Math.Max(1.5f, (h * 0.45f));
+                        float by = isNeg ? zeroY : zeroY - halfH;
+                        page.FillRect(bx, by, barW, halfH, cr, cg, cb);
+                    }
+                    else
+                    {
+                        float bh = Math.Max(1f, (float)(Math.Abs(v) / span * h));
+                        float by = isNeg ? zeroY : zeroY - bh;
+                        page.FillRect(bx, by, barW, bh, cr, cg, cb);
+                    }
+                }
+            }
+            else
+            {
+                // Line sparkline
+                double min = values.Min();
+                double max = values.Max();
+                double span = max - min;
+                var pts = new List<(float X, float YTop)>(values.Count);
+                for (int i = 0; i < values.Count; i++)
+                {
+                    float px = values.Count == 1 ? x + (w * 0.5f) : x + (w * i / (values.Count - 1));
+                    float norm = span < 1e-9 ? 0.5f : (float)((values[i] - min) / span);
+                    float py = y + h - (norm * h);
+                    pts.Add((px, py));
+                }
+
+                if (pts.Count >= 2)
+                {
+                    page.DrawPolyline(pts, 0.9f, sr, sg, sb);
+                }
+            }
+        }
+
+        private static (float R, float G, float B) ParseHexColor(string? hex, float defR, float defG, float defB)
+        {
+            if (string.IsNullOrWhiteSpace(hex)) return (defR, defG, defB);
+            string s = hex!.Trim().TrimStart('#');
+            if (s.Length == 8) s = s.Substring(2); // strip ARGB alpha prefix
+            if (s.Length == 6 &&
+                byte.TryParse(s.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte r) &&
+                byte.TryParse(s.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte g) &&
+                byte.TryParse(s.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte b))
+            {
+                return (r / 255f, g / 255f, b / 255f);
+            }
+            return (defR, defG, defB);
         }
 
         private static void RenderSheetImages(

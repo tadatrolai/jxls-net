@@ -13,15 +13,18 @@
 
 ## Features
 
-- **100% Declarative Excel Templates**: `jx:area`, `jx:each` (`select`, `orderBy`, `groupBy`, `groupOutline`, `collapseOutline`, `direction="RIGHT"`, `multisheet`), `jx:if` (`ifArea` / `elseArea`), `jx:grid`, `jx:updateCell`, `jx:mergeCells`, `jx:areaColumnMerge`, `jx:autoRowHeight`, `jx:image`, `jx:pageBreak`, `jx:comment`, `jx:style`, `jx:validation`, `jx:sparkline`, `jx:html`.
-- **Enterprise Visual, Security & Reporting Features (v4.1–v5.0)**:
-  - **PDF v2 (`Jxls.Npoi.Pdf`)**: Pure-managed Unicode TrueType (`CIDFontType2` + `/ToUnicode` CMap for Vietnamese/CJK), JPEG/PNG XObjects (`jx:image`, `jx:qr`, `jx:barcode`), diagonal watermarks, and print headers/footers.
-  - **AES `.xlsx` Encryption**: `.WithTemplatePassword(...)` & `.WithEncryption(...)` (Agile/Standard OOXML encryption, works with both `XSSF` and `SXSSF`).
-  - **Multi-Format Export & Workbook Composition**: Export templates directly to **HTML5**, **CSV** (RFC 4180 + UTF-8 BOM), **JSON**, and **Markdown** (`BuildAndFillToHtml/Csv/Json/Markdown`), plus `JxlsWorkbookComposer` (`Merge`, `SplitBySheet`, `SplitToZip`).
-  - **Zero-Buffering Streaming**: Stream `IDataReader` / `DbDataReader` and `IAsyncEnumerable<T>` directly into `SXSSF` with `CancellationToken` support.
-  - **Reverse Template Reader (`Jxls.Npoi.Reader`)**: Auto-infer import schemas directly from JXLS templates (`ExcelReader.FromTemplate<T>`) with per-cell validation errors.
-  - **CI/CD Linter & Snapshot Diff (`Jxls.Cli`)**: `jxls validate`, `jxls fill --format xlsx|html|csv|json|md`, and `jxls diff` (Console/JSON/Markdown + numeric tolerance).
-  - **Excel-Native Polish**: Excel Table (`XSSFTable`) auto-expansion, dynamic `jx:style` & `jx:validation` (>255-char auto-spill + cascading `INDIRECT`), `jx:sparkline`, `jx:html` RichText, pure-managed `.WithAutoFitColumns()`, `.WithDocumentProperties(...)`, `.WithWatermark(...)`, `.WithAutoFilter(...)`, and `Jxls.Npoi.Barcodes`.
+- **100% Declarative Excel Templates**: `jx:area`, `jx:each` (`select`, `orderBy`, `groupBy`, `groupOutline`, `collapseOutline`, `direction="RIGHT"`, `multisheet`), `jx:if` (`ifArea` / `elseArea`), `jx:grid`, `jx:updateCell`, `jx:mergeCells`, `jx:areaColumnMerge`, `jx:autoRowHeight`, `jx:image`, `jx:pageBreak`, `jx:comment`, `jx:style`, `jx:validation`, `jx:sparkline`, `jx:html`, `jx:chart`, `jx:format`, `jx:checkbox`, `jx:pivot`, `jx:lock`.
+- **Enterprise Visual, Calculation, Security & Reporting Suite (v4.1–v6.0)**:
+  - **In-Process Formula Engine & Custom UDFs (v5.1)**: `.WithFormulaEvaluation()` + `.WithCustomFunction("TAX_VN", ...)` with modern Excel 365 polyfills (`XLOOKUP`, `IFS`, `TEXTJOIN`, `SWITCH`, `IFNA`, `MAXIFS`, `MINIFS`) and `DataTable`/`DataSet` zero-boilerplate binding (`PutDataTable` / `PutDataSet`).
+  - **Declarative Native Charts, PivotTables & Rich Conditional Formatting (v5.2–v6.0)**: `jx:chart` (Column/Bar/Line/Pie/Area/Scatter), `jx:pivot` (`XSSFPivotTable` bound dynamically to expanded `jx:each` ranges), `jx:format` (DataBars, 2/3-Color Scales, IconSets, Top10, Duplicate), `jx:checkbox`, and `.WithSheetView(...)` (tab colors, zoom, visibility, RTL, gridlines).
+  - **Zero-Trust Enterprise Security (v5.1–v6.0)**:
+    - **OOXML XML-DSig Digital Signatures**: `.WithDigitalSignature(X509Certificate2)` & `WorkbookDigitalSigner.Verify(...)` (RSA-SHA256 / ECDSA-SHA256 with per-part tamper detection).
+    - **Formula Injection (CWE-1236) & PII Redaction**: `.WithFormulaInjectionProtection(...)` & `.WithPiiRedaction(...)` (emails, phones, credit cards, national IDs, custom regex).
+    - **`.xlsm` Macro Policy & Protection**: `.WithMacroPolicy(MacroPolicy.Preserve | Strip | Reject)`, `.WithWorkbookProtection(...)`, `.WithSheetProtection(...)` + `jx:lock(locked="false")`, and AES `.xlsx` encryption (`.WithTemplatePassword(...)` & `.WithEncryption(...)`).
+  - **PDF v3 (`Jxls.Npoi.Pdf`)**: Pure-managed Unicode TrueType (`CIDFontType2` + `/ToUnicode` CMap for Vietnamese/CJK), JPEG/PNG XObjects (`jx:image`, `jx:qr`, `jx:barcode`), **PDF Bookmarks/Outlines** per sheet, **Vector Sparklines** (`<x14:sparklineGroups>`), **PDF Document Metadata** (`/Info`), auto-calc, diagonal watermarks, and print headers/footers.
+  - **Multi-Format Export & Workbook Composition**: Export templates directly to **Vector SVG** (`NpoiSvgExporter` / `BuildAndFillToSvg`), **HTML5**, **CSV** (RFC 4180 + UTF-8 BOM), **JSON**, and **Markdown**, plus `JxlsWorkbookComposer` (`Merge`, `SplitBySheet`, `SplitToZip`).
+  - **Zero-Buffering Streaming & Reverse Reader**: Stream `IDataReader` / `DbDataReader` and `IAsyncEnumerable<T>` directly into `SXSSF`, plus `Jxls.Npoi.Reader` (`ExcelReader.FromTemplate<T>`) for template-driven import with per-cell validation.
+  - **CI/CD Linter & Snapshot Diff (`Jxls.Cli`)**: `jxls validate`, `jxls fill --format xlsx|svg|html|csv|json|md`, and `jxls diff` (Console/JSON/Markdown + numeric tolerance).
 - **Automatic Excel Formula Expansion**: `SUM(B3)` automatically rewrites to `SUM(B3:B102)` after dynamic row/column expansion (`StandardFormulaProcessor` & `FastFormulaProcessor`).
 - **Full `.xlsx`, `.xls`, and `SXSSF` Streaming Support**: Powered by **NPOI 2.8.1** (Apache-2.0).
 - **Sandboxed Expression Engine**: Powered by **DynamicExpresso.Core** (MIT) — supports POCOs, `IDictionary<string, object?>`, `ExpandoObject`, nested properties, arithmetic/ternary, and case-insensitive lookup (existing Java JXLS templates like `${emp.name}` work directly with C# `Employee.Name`).
@@ -137,6 +140,11 @@ JxlsNpoiTemplateFillerBuilder.NewInstance()
 | `jx:autoRowHeight` | Auto-adjusts row height | `jx:autoRowHeight(lastCell="D3")` |
 | `jx:updateCell` | Custom cell transformation hook (`ICellDataUpdater`) | `jx:updateCell(updater="myUpdater" lastCell="B3")` |
 | `jx:pageBreak` | Dynamic horizontal/vertical print page breaks (optional `condition`) | `jx:pageBreak(type="row" condition="it.BreakAfter" lastCell="C3")` |
+| `jx:chart` | Native OOXML Excel charts bound dynamically to `jx:each` ranges | `jx:chart(type="column" categories="A2:A2" series="B2:B2" title="Revenue" lastCell="F2")` |
+| `jx:format` | Rich conditional formatting (DataBars, ColorScales, IconSets, Top10, Duplicate) | `jx:format(type="dataBar" color="#4472C4" lastCell="C2")` |
+| `jx:checkbox` | Styled checkboxes (`☑`/`☐`) or native Excel boolean cells | `jx:checkbox(value="${item.Done}" checkedColor="#16A34A" lastCell="D2")` |
+| `jx:pivot` | Native `XSSFPivotTable` bound dynamically to expanded `jx:each` ranges | `jx:pivot(sourceRange="Data!A1:D2" rows="Region" columns="Quarter" values="Amount:sum" lastCell="A3")` |
+| `jx:lock` | Cell-level `IsLocked`/`IsHidden` override under `.WithSheetProtection(...)` | `jx:lock(locked="false" hidden="true" lastCell="B2")` |
 | `jx:qr` *(optional `Jxls.Npoi.Barcodes`)* | Cross-platform PNG QR code rendering via `QRCoder` | `jx:qr(value="invoice.QrPayload" pixelsPerModule="10" ecc="M" lastCell="B4")` |
 | `jx:barcode` *(optional `Jxls.Npoi.Barcodes`)* | Pure-managed 1D barcode PNG (`Code128`, `Code39`) | `jx:barcode(value="item.Sku" format="Code128" height="60" lastCell="C3")` |
 

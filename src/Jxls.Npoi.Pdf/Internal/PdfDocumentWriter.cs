@@ -19,11 +19,17 @@ namespace Jxls.Npoi.Pdf.Internal
     internal sealed class PdfDocumentWriter
     {
         private readonly List<PdfPage> _pages = new();
+        private readonly List<(string Title, int PageIndex)> _bookmarks = new();
         private readonly bool _compressStreams;
         private readonly List<(string Key, PdfImageData Image)> _images = new();
         private readonly Dictionary<ushort, int> _usedUnicodeGlyphs = new();
         private readonly TrueTypeFontData? _unicodeFont;
         private readonly bool _forceUnicodeForAscii;
+
+        public string? Title { get; set; }
+        public string? Author { get; set; }
+        public string? Subject { get; set; }
+        public string? Keywords { get; set; }
 
         public PdfDocumentWriter(bool compressStreams, TrueTypeFontData? unicodeFont = null, bool forceUnicodeForAscii = false)
         {
@@ -35,6 +41,15 @@ namespace Jxls.Npoi.Pdf.Internal
         public bool HasUnicodeFont => _unicodeFont != null;
         public TrueTypeFontData? UnicodeFont => _unicodeFont;
         public int PageCount => _pages.Count;
+
+        public void AddBookmark(string title, int pageIndex)
+        {
+            if (string.IsNullOrWhiteSpace(title) || pageIndex < 0)
+            {
+                return;
+            }
+            _bookmarks.Add((title.Trim(), pageIndex));
+        }
 
         public PdfPage AddPage(float widthPt, float heightPt)
         {
@@ -105,6 +120,30 @@ namespace Jxls.Npoi.Pdf.Internal
                 pageObjIds.Add((pageId, contentId));
             }
 
+            // Optional Outlines (Bookmarks)
+            var validBookmarks = new List<(string Title, int PageObjId)>();
+            foreach (var bm in _bookmarks)
+            {
+                if (bm.PageIndex >= 0 && bm.PageIndex < pageObjIds.Count)
+                {
+                    validBookmarks.Add((bm.Title, pageObjIds[bm.PageIndex].PageId));
+                }
+            }
+
+            int outlinesRootId = 0;
+            var outlineItemIds = new List<int>(validBookmarks.Count);
+            if (validBookmarks.Count > 0)
+            {
+                outlinesRootId = nextObjId++;
+                for (int i = 0; i < validBookmarks.Count; i++)
+                {
+                    outlineItemIds.Add(nextObjId++);
+                }
+            }
+
+            // Document Info dictionary (always emitted for Producer + optional Title/Author/Subject/Keywords)
+            int infoObjId = nextObjId++;
+
             int totalObjects = nextObjId - 1;
             var offsets = new long[totalObjects + 1];
 
@@ -127,7 +166,8 @@ namespace Jxls.Npoi.Pdf.Internal
 
             // 1: Catalog
             offsets[1] = buffer.Position;
-            WriteAscii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+            string outlinesRef = outlinesRootId > 0 ? $" /Outlines {outlinesRootId} 0 R /PageMode /UseOutlines" : string.Empty;
+            WriteAscii($"1 0 obj\n<< /Type /Catalog /Pages 2 0 R{outlinesRef} >>\nendobj\n");
 
             // 2: Pages
             offsets[2] = buffer.Position;
@@ -291,6 +331,41 @@ namespace Jxls.Npoi.Pdf.Internal
                 WriteAscii("\nendstream\nendobj\n");
             }
 
+            // Optional Outlines (PDF Bookmarks)
+            if (outlinesRootId > 0 && validBookmarks.Count > 0)
+            {
+                offsets[outlinesRootId] = buffer.Position;
+                WriteAscii(
+                    $"{outlinesRootId} 0 obj\n" +
+                    $"<< /Type /Outlines /First {outlineItemIds[0]} 0 R /Last {outlineItemIds[outlineItemIds.Count - 1]} 0 R /Count {validBookmarks.Count} >>\nendobj\n");
+
+                for (int i = 0; i < validBookmarks.Count; i++)
+                {
+                    int itemId = outlineItemIds[i];
+                    var bm = validBookmarks[i];
+                    string prevRef = i > 0 ? $" /Prev {outlineItemIds[i - 1]} 0 R" : string.Empty;
+                    string nextRef = i + 1 < validBookmarks.Count ? $" /Next {outlineItemIds[i + 1]} 0 R" : string.Empty;
+                    string encodedTitle = EncodePdfMetaString(bm.Title);
+
+                    offsets[itemId] = buffer.Position;
+                    WriteAscii(
+                        $"{itemId} 0 obj\n" +
+                        $"<< /Title {encodedTitle} /Parent {outlinesRootId} 0 R{prevRef}{nextRef} /Dest [ {bm.PageObjId} 0 R /Fit ] >>\nendobj\n");
+                }
+            }
+
+            // Info Dictionary
+            offsets[infoObjId] = buffer.Position;
+            var infoSb = new StringBuilder();
+            infoSb.Append($"{infoObjId} 0 obj\n<< /Producer (Jxls.Npoi.Pdf)");
+            infoSb.Append($" /CreationDate (D:{DateTime.UtcNow:yyyyMMddHHmmss}Z)");
+            if (!string.IsNullOrWhiteSpace(Title)) infoSb.Append($" /Title {EncodePdfMetaString(Title!)}");
+            if (!string.IsNullOrWhiteSpace(Author)) infoSb.Append($" /Author {EncodePdfMetaString(Author!)}");
+            if (!string.IsNullOrWhiteSpace(Subject)) infoSb.Append($" /Subject {EncodePdfMetaString(Subject!)}");
+            if (!string.IsNullOrWhiteSpace(Keywords)) infoSb.Append($" /Keywords {EncodePdfMetaString(Keywords!)}");
+            infoSb.Append(" >>\nendobj\n");
+            WriteAscii(infoSb.ToString());
+
             // Cross-reference table
             long xrefPos = buffer.Position;
             WriteAscii($"xref\n0 {totalObjects + 1}\n");
@@ -302,7 +377,7 @@ namespace Jxls.Npoi.Pdf.Internal
 
             // Trailer
             WriteAscii(
-                $"trailer\n<< /Size {totalObjects + 1} /Root 1 0 R >>\n" +
+                $"trailer\n<< /Size {totalObjects + 1} /Root 1 0 R /Info {infoObjId} 0 R >>\n" +
                 $"startxref\n{xrefPos}\n%%EOF\n");
 
             buffer.Position = 0;
@@ -383,6 +458,43 @@ namespace Jxls.Npoi.Pdf.Internal
         }
 
         internal static string Fmt(float v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+        private static string EncodePdfMetaString(string text)
+        {
+            bool isAscii = true;
+            foreach (char c in text)
+            {
+                if (c < 0x20 || c > 0x7E)
+                {
+                    isAscii = false;
+                    break;
+                }
+            }
+
+            if (isAscii)
+            {
+                var sb = new StringBuilder(text.Length + 2);
+                sb.Append('(');
+                foreach (char c in text)
+                {
+                    if (c == '\\' || c == '(' || c == ')') sb.Append('\\');
+                    sb.Append(c);
+                }
+                sb.Append(')');
+                return sb.ToString();
+            }
+
+            // PDF UTF-16BE hex string with BOM (FEFF) for full Unicode metadata & bookmark titles
+            byte[] utf16 = Encoding.BigEndianUnicode.GetBytes(text);
+            var hex = new StringBuilder((utf16.Length * 2) + 6);
+            hex.Append("<FEFF");
+            foreach (byte b in utf16)
+            {
+                hex.Append(b.ToString("X2", CultureInfo.InvariantCulture));
+            }
+            hex.Append('>');
+            return hex.ToString();
+        }
     }
 
     internal sealed class PdfPage
@@ -435,6 +547,30 @@ namespace Jxls.Npoi.Pdf.Internal
                .Append(PdfDocumentWriter.Fmt(yPdf1)).Append(" m ")
                .Append(PdfDocumentWriter.Fmt(x2)).Append(' ')
                .Append(PdfDocumentWriter.Fmt(yPdf2)).Append(" l S Q\n");
+        }
+
+        public void DrawPolyline(IReadOnlyList<(float X, float YTop)> points, float lineWidth, float r, float g, float b)
+        {
+            if (points == null || points.Count < 2)
+            {
+                return;
+            }
+
+            _sb.Append("q ")
+               .Append(PdfDocumentWriter.Fmt(lineWidth)).Append(" w 1 J 1 j ")
+               .Append(PdfDocumentWriter.Fmt(r)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(g)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(b)).Append(" RG ")
+               .Append(PdfDocumentWriter.Fmt(points[0].X)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(HeightPt - points[0].YTop)).Append(" m ");
+
+            for (int i = 1; i < points.Count; i++)
+            {
+                _sb.Append(PdfDocumentWriter.Fmt(points[i].X)).Append(' ')
+                   .Append(PdfDocumentWriter.Fmt(HeightPt - points[i].YTop)).Append(" l ");
+            }
+
+            _sb.Append("S Q\n");
         }
 
         public void DrawImage(string imageKey, float x, float yTop, float w, float h)

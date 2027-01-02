@@ -5,6 +5,25 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.0.0] - 2027-01-02
+
+### Added
+- **Declarative Native Excel PivotTables (`jx:pivot`)**:
+  - `PivotCommand` (`jx:pivot(sourceRange="Data!A1:D2" rows="Region" columns="Quarter" values="Amount:sum,Qty:count" filters="Category" styleName="PivotStyleMedium9" lastCell="A3")`) + `PivotPreWriteAction`.
+  - Dynamically expands `sourceRange` after `jx:each` row/column expansion via `NpoiTransformer.GetTargetCellRef` and generates native OOXML `XSSFPivotTable` definitions with row labels, column labels, aggregated value columns (`sum`, `count`, `avg`, `min`, `max`, `product`), and report filters.
+- **OOXML XML-DSig Digital Signatures & Cell-Level Locking (`WorkbookDigitalSigner` & `jx:lock`)**:
+  - `WorkbookDigitalSigner.Sign(...)`, `WorkbookDigitalSigner.SignBytes(...)`, `WorkbookDigitalSigner.Verify(...)`, and `.WithDigitalSignature(X509Certificate2)` — pure-managed RSA-SHA256 / ECDSA-SHA256 OOXML OPC digital signing (`/_xmlsignatures/sig1.xml`) with per-part SHA-256 digest verification and tamper detection.
+  - `LockCommand` (`jx:lock(locked="false" hidden="true" lastCell="B2")`) with per-workbook style caching so specific editable input cells stay unlocked when `.WithSheetProtection(...)` is enabled.
+- **`.xlsm` Macro Policy & Workbook Structure Protection**:
+  - `.WithMacroPolicy(MacroPolicy.Preserve | Strip | Reject)` + `WorkbookMacroHelper` — detects `xl/vbaProject.bin`, blocks untrusted macro-enabled templates (`Reject`), or strips VBA projects and relationships cleanly to produce a macro-free `.xlsx` (`Strip`).
+  - `.WithWorkbookProtection(password, lockStructure: true, lockWindows: false)` (`WorkbookProtectionPreWriteAction`) — locks workbook structure/windows with standard ECMA-376 XOR password hash.
+- **PDF v3 (`Jxls.Npoi.Pdf`)**:
+  - **PDF Bookmarks / Outlines** (`/Outlines` + `/PageMode /UseOutlines`): automatic per-worksheet navigation bookmarks (`IncludeBookmarks = true`).
+  - **Vector Sparklines** (`IncludeSparklines = true`): parses `<x14:sparklineGroups>` (`jx:sparkline`) and draws crisp vector line, column, and stacked (win/loss) sparklines inline inside cells.
+  - **PDF Document Metadata** (`/Info`): auto-populates `/Title`, `/Author`, `/Subject`, `/Keywords` from `XSSFWorkbook` CoreProperties with overridable options on `PdfExportOptions` (supports both ASCII and UTF-16BE Unicode metadata/bookmark titles).
+- **Validator**:
+  - Registered `pivot` and `lock` in `JxlsTemplateValidator.BuiltInCommands`.
+
 ## [5.2.0] - 2027-01-02
 
 ### Added

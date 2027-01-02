@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Security.Cryptography.X509Certificates;
 using Jxls.Area;
 using Jxls.Builder;
 using Jxls.Command;
 using Jxls.Common;
 using Jxls.Logging;
+using Jxls.Npoi.Security;
 using NPOI.OpenXmlFormats.Spreadsheet;
 using NPOI.SS.UserModel;
 using NPOI.SS.Util;
@@ -34,6 +36,7 @@ namespace Jxls.Transform.Npoi
         public Stream? InputStream { get; set; }
         public string? OutputPassword { get; set; }
         public bool UseAgileEncryption { get; set; } = true;
+        public X509Certificate2? SigningCertificate { get; set; }
 
         public override bool IsForwardOnly => IsStreaming;
         protected bool IsStreaming => _isSxsff;
@@ -425,7 +428,25 @@ namespace Jxls.Transform.Npoi
             {
                 Workbook.ForceFormulaRecalculation = true;
             }
-            if (!string.IsNullOrEmpty(OutputPassword))
+            if (SigningCertificate != null)
+            {
+                using var unsignedBuffer = new MemoryStream();
+                Workbook.Write(unsignedBuffer, leaveOpen: true);
+                unsignedBuffer.Position = 0;
+
+                if (!string.IsNullOrEmpty(OutputPassword))
+                {
+                    using var signedBuffer = new MemoryStream();
+                    WorkbookDigitalSigner.Sign(unsignedBuffer, signedBuffer, SigningCertificate);
+                    signedBuffer.Position = 0;
+                    WorkbookEncryptionHelper.WriteEncryptedStream(signedBuffer, OutputStream, OutputPassword!, UseAgileEncryption);
+                }
+                else
+                {
+                    WorkbookDigitalSigner.Sign(unsignedBuffer, OutputStream, SigningCertificate);
+                }
+            }
+            else if (!string.IsNullOrEmpty(OutputPassword))
             {
                 WorkbookEncryptionHelper.WriteEncrypted(Workbook, OutputStream, OutputPassword!, UseAgileEncryption);
             }

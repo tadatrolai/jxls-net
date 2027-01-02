@@ -82,6 +82,11 @@ Place JXLS commands inside **Excel cell comments** (notes) on the top-left cell 
 | `jx:validation` | `lastCell` | `type`, `items`, `formula`, `min`, `max`, `promptTitle`, `errorMessage`, `allowBlank` | `jx:validation(lastCell="C2" type="list" items="${statuses}")` |
 | `jx:sparkline` | `dataRange`, `lastCell` | `type` (`line`/`column`/`stacked`), `color`, `negativeColor`, `markers`, `highPoint`, `lowPoint` | `jx:sparkline(lastCell="H2" dataRange="B2:G2" type="column" color="#1565C0")` |
 | `jx:html` | `lastCell` | `value` | `jx:html(lastCell="C2" value="${item.DescriptionHtml}")` |
+| `jx:chart` | `type`, `series`, `lastCell` | `categories`, `seriesTitles`, `title`, `width`, `height`, `legend` | `jx:chart(type="column" categories="A2:A2" series="B2:B2,C2:C2" title="Sales" lastCell="F2")` |
+| `jx:format` | `type`, `lastCell` | `color`, `minColor`, `midColor`, `maxColor`, `iconSet`, `operator`, `formula`, `rank`, `bg`, `fontColor` | `jx:format(type="dataBar" color="#4472C4" lastCell="C2")` |
+| `jx:checkbox` | `value`, `lastCell` | `checkedText`, `uncheckedText`, `checkedColor`, `uncheckedColor`, `nativeBoolean` | `jx:checkbox(value="${item.Done}" checkedColor="#16A34A" lastCell="D2")` |
+| `jx:pivot` | `sourceRange`, `lastCell` | `rows`, `columns`, `values` (`"Col:sum,Col2:count"`), `filters`, `agg`, `styleName` | `jx:pivot(sourceRange="Data!A1:D2" rows="Region" columns="Quarter" values="Amount:sum" lastCell="A3")` |
+| `jx:lock` | `lastCell` | `locked` (`"false"`/`"true"`/`"${expr}"`), `hidden` | `jx:lock(locked="false" hidden="true" lastCell="B2")` |
 
 ---
 
@@ -113,15 +118,36 @@ JxlsNpoiTemplateFillerBuilder.NewInstance()
 
 ---
 
+## Enterprise Builder Extensions (v5.1–v6.0)
+
+```csharp
+JxlsNpoiTemplateFillerBuilder.NewInstance()
+    .WithTemplate("template.xlsx")
+    .WithFormulaEvaluation()                                     // In-process calc + XLOOKUP/IFS/TEXTJOIN/SWITCH/IFNA/MAXIFS/MINIFS
+    .WithCustomFunction("TAX_VN", args => Convert.ToDecimal(args[0]) * 0.08m)
+    .WithFormulaInjectionProtection()                            // Neutralize CWE-1236 / DDE payloads
+    .WithPiiRedaction()                                          // Redact emails, phones, cards, national IDs
+    .WithMacroPolicy(MacroPolicy.Strip)                          // Preserve | Strip | Reject xl/vbaProject.bin
+    .WithWorkbookProtection("pw", lockStructure: true)           // Lock sheets/windows
+    .WithSheetProtection("sheetPw")                              // Pair with jx:lock(locked="false")
+    .WithSheetView("Summary", v => { v.TabColorHex = "#2563EB"; v.ZoomPercent = 110; v.ShowGridlines = false; })
+    .WithDigitalSignature(x509Cert)                              // OOXML XML-DSig (RSA/ECDSA SHA-256)
+    .BuildAndFill(data, new JxlsOutputFile("signed_report.xlsx"));
+```
+
 ## Key Namespaces
 
-- `Jxls.Transform.Npoi`: `JxlsNpoiTemplateFillerBuilder`, `NpoiTransformer`, `NpoiTransformerFactory`, `WritableHyperlink`
+- `Jxls.Transform.Npoi`: `JxlsNpoiTemplateFillerBuilder`, `NpoiTransformer`, `NpoiTransformerFactory`, `WritableHyperlink`, `SheetViewOptions`
+- `Jxls.Npoi.Calculation`: `FormulaEvaluationOptions`, `JxlsFormulaEvaluator`
+- `Jxls.Npoi.Security`: `WorkbookDigitalSigner`, `WorkbookMacroHelper`, `MacroPolicy`, `FormulaInjectionOptions`, `PiiRedactionOptions`
+- `Jxls.Npoi.Export`: `NpoiSvgExporter`, `SvgExportOptions`, `JxlsExportExtensions`
 - `Jxls.Builder`: `JxlsOutputFile`, `JxlsOutputStream`, `JxlsStreaming`, `KeepTemplateSheet`
 - `Jxls.Formula`: `StandardFormulaProcessor`, `FastFormulaProcessor`
 - `Jxls.Command`: `EachCommand`, `IfCommand`, `GridCommand`, `UpdateCellCommand`, `ICellDataUpdater`
-- `Jxls.Command.Npoi`: `MergeCellsCommand`, `AreaColumnMergeCommand`, `AutoRowHeightCommand`, `ImageCommand`
+- `Jxls.Command.Npoi`: `MergeCellsCommand`, `AreaColumnMergeCommand`, `AutoRowHeightCommand`, `ImageCommand`, `ChartCommand`, `FormatCommand`, `CheckboxCommand`, `PivotCommand`, `LockCommand`
 - `Jxls.Template`: `SimpleExporter`
-- `Jxls.Common`: `CellRef`, `AreaRef`, `CellData`, `ImageType`, `GroupData`, `JsonContextExtensions`
+- `Jxls.Common`: `CellRef`, `AreaRef`, `CellData`, `ImageType`, `GroupData`, `JsonContextExtensions`, `DataTableContextExtensions`
 - `Jxls.Validation.Npoi`: `JxlsTemplateValidator`, `TemplateValidationOptions`, `TemplateValidationResult`, `TemplateValidationIssue`
-- `Jxls.Npoi.Pdf` *(optional package)*: `NpoiPdfExporter`, `PdfExportOptions`, `JxlsPdfBuilderExtensions.BuildAndFillToPdf`
-- `Jxls.Cli` *(dotnet tool `jxls`)*: `jxls validate <template.xlsx> [--data sample.json] [--json]`, `jxls fill <template.xlsx> --data data.json --out out.xlsx`
+- `Jxls.Npoi.Pdf` *(optional package)*: `NpoiPdfExporter`, `PdfExportOptions` (Bookmarks, Vector Sparklines, Metadata, Unicode TTF), `JxlsPdfBuilderExtensions.BuildAndFillToPdf`
+- `Jxls.Npoi.Reader` *(optional package)*: `ExcelReader.FromTemplate<T>`
+- `Jxls.Cli` *(dotnet tool `jxls`)*: `jxls validate`, `jxls fill --format xlsx|svg|html|csv|json|md`, `jxls diff`
