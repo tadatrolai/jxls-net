@@ -6,5 +6,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Jxls.Extensions.DependencyInjection\Jxls.Extensions.DependencyInjection.csproj" />
+    <ProjectReference Include="..\..\src\Jxls.Npoi.Pdf\Jxls.Npoi.Pdf.csproj" />
   </ItemGroup>
 </Project>

@@ -8,5 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Jxls.Core\Jxls.Core.csproj" />
     <ProjectReference Include="..\..\src\Jxls.Npoi\Jxls.Npoi.csproj" />
+    <ProjectReference Include="..\..\src\Jxls.Npoi.Pdf\Jxls.Npoi.Pdf.csproj" />
   </ItemGroup>
 </Project>

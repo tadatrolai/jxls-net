@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Jxls.Extensions.DependencyInjection;
+using Jxls.Npoi.Pdf;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using NPOI.XSSF.UserModel;
@@ -14,23 +15,38 @@ var app = builder.Build();
 app.MapGet("/reports/employees", async (IJxlsReportService reportService, CancellationToken ct) =>
 {
     using var template = CreateInMemoryTemplate();
-    var data = new Dictionary<string, object?>
-    {
-        ["employees"] = new[]
-        {
-            new { Name = "Alice", Department = "Engineering", Salary = 2400m },
-            new { Name = "Bob", Department = "Sales", Salary = 1950m }
-        }
-    };
-
-    var bytes = await reportService.FillToBytesAsync(template, data, ct);
+    var bytes = await reportService.FillToBytesAsync(template, CreateSampleData(), ct);
     return Results.File(
         bytes,
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "employees-report.xlsx");
 });
 
+app.MapGet("/reports/employees.pdf", async (IJxlsReportService reportService, CancellationToken ct) =>
+{
+    using var template = CreateInMemoryTemplate();
+    var xlsxBytes = await reportService.FillToBytesAsync(template, CreateSampleData(), ct);
+    using var xlsxStream = new MemoryStream(xlsxBytes, writable: false);
+    var pdfBytes = NpoiPdfExporter.ExportToBytes(xlsxStream, new PdfExportOptions
+    {
+        PageSize = PdfPageSize.A4,
+        ShowGridlines = true,
+        ShowPageNumbers = true
+    });
+
+    return Results.File(pdfBytes, "application/pdf", "employees-report.pdf");
+});
+
 app.Run();
+
+static Dictionary<string, object?> CreateSampleData() => new()
+{
+    ["employees"] = new[]
+    {
+        new { Name = "Alice", Department = "Engineering", Salary = 2400m },
+        new { Name = "Bob", Department = "Sales", Salary = 1950m }
+    }
+};
 
 static MemoryStream CreateInMemoryTemplate()
 {

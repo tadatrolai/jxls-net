@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using Jxls.Builder;
+using Jxls.Npoi.Pdf;
 using Jxls.Transform.Npoi;
+using Jxls.Validation.Npoi;
 using NPOI.XSSF.UserModel;
 
 var employees = new[]
@@ -11,6 +14,14 @@ var employees = new[]
     new { Name = "Bob", Department = "Product", Salary = 2100m },
     new { Name = "Charlie", Department = "Engineering", Salary = 2800m }
 };
+
+var data = new Dictionary<string, object?> { ["employees"] = employees };
+
+// 1. Build a sample JXLS Excel template in memory and save a copy for CLI demo
+var templatePath = Path.Combine(Path.GetTempPath(), "jxls-sample-template.xlsx");
+var dataJsonPath = Path.Combine(Path.GetTempPath(), "jxls-sample-data.json");
+var xlsxOutputPath = Path.Combine(Path.GetTempPath(), "jxls-sample-output.xlsx");
+var pdfOutputPath = Path.Combine(Path.GetTempPath(), "jxls-sample-output.pdf");
 
 using var templateStream = new MemoryStream();
 using (var wb = new XSSFWorkbook())
@@ -43,12 +54,57 @@ using (var wb = new XSSFWorkbook())
 
     wb.Write(templateStream, leaveOpen: true);
 }
-templateStream.Position = 0;
 
-var outputPath = Path.Combine(Path.GetTempPath(), "jxls-sample-output.xlsx");
-JxlsNpoiTemplateFillerBuilder.NewInstance()
-    .WithTemplate(templateStream)
-    .Build()
-    .Fill(new Dictionary<string, object?> { ["employees"] = employees }, new JxlsOutputFile(outputPath));
+var templateBytes = templateStream.ToArray();
+File.WriteAllBytes(templatePath, templateBytes);
+var sampleJson = JsonSerializer.Serialize(new { employees }, new JsonSerializerOptions { WriteIndented = true });
+File.WriteAllText(dataJsonPath, sampleJson);
 
-Console.WriteLine($"Generated Excel report: {outputPath} ({new FileInfo(outputPath).Length} bytes)");
+// 2. Pre-flight validate the template (static + dry-run with JSON data)
+using (var validateStream = new MemoryStream(templateBytes, writable: false))
+{
+    var validation = JxlsTemplateValidator.Validate(validateStream, new TemplateValidationOptions
+    {
+        SampleJsonData = sampleJson
+    });
+
+    Console.WriteLine($"Template validation: IsValid={validation.IsValid} (Errors={validation.ErrorCount}, Warnings={validation.WarningCount})");
+    if (!validation.IsValid)
+    {
+        foreach (var issue in validation.Issues)
+        {
+            Console.WriteLine($"  {issue}");
+        }
+        return;
+    }
+}
+
+// 3. Fill to Excel (.xlsx)
+using (var xlsxTemplateStream = new MemoryStream(templateBytes, writable: false))
+{
+    JxlsNpoiTemplateFillerBuilder.NewInstance()
+        .WithTemplate(xlsxTemplateStream)
+        .Build()
+        .Fill(data, new JxlsOutputFile(xlsxOutputPath));
+}
+Console.WriteLine($"Generated Excel report: {xlsxOutputPath} ({new FileInfo(xlsxOutputPath).Length} bytes)");
+
+// 4. Fill and export directly to PDF (.pdf) via Jxls.Npoi.Pdf (pure-managed Apache-2.0)
+using (var pdfTemplateStream = new MemoryStream(templateBytes, writable: false))
+{
+    JxlsNpoiTemplateFillerBuilder.NewInstance()
+        .WithTemplate(pdfTemplateStream)
+        .BuildAndFillToPdf(data, pdfOutputPath, new PdfExportOptions
+        {
+            PageSize = PdfPageSize.A4,
+            ShowGridlines = true,
+            ShowPageNumbers = true
+        });
+}
+Console.WriteLine($"Generated PDF report:   {pdfOutputPath} ({new FileInfo(pdfOutputPath).Length} bytes)");
+
+// 5. Print ready-to-run Jxls.Cli commands using the generated template & JSON
+Console.WriteLine();
+Console.WriteLine("Try Jxls.Cli (dotnet tool install -g Jxls.Cli) with these files:");
+Console.WriteLine($"  jxls validate \"{templatePath}\" --data \"{dataJsonPath}\"");
+Console.WriteLine($"  jxls fill \"{templatePath}\" --data \"{dataJsonPath}\" --out \"{xlsxOutputPath}\"");
