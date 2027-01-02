@@ -5,6 +5,24 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.2.0] - 2027-01-02
+
+### Added
+- **Declarative Native Excel Charts (`jx:chart`)**:
+  - `ChartCommand` (`jx:chart(type="column|bar|bar3d|line|line3d|pie|pie3d|area|area3d|scatter" categories="A2:A2" series="B2:B2,C2:C2" seriesTitles="..." title="..." width="8" height="14" legend="bottom" lastCell="...")`) + `ChartPreWriteAction`.
+  - Automatically resolves expanded `jx:each` target ranges via `NpoiTransformer.GetTargetCellRef` and supports both string and numeric category axes natively in OOXML `XSSFChart`.
+- **Rich Conditional Formatting (`jx:format`)**:
+  - `FormatCommand` (`jx:format(type="dataBar|colorScale|iconSet|cellIs|expression|top10|duplicate" ...)`) + `FormatPreWriteAction`.
+  - Consolidates repeated `jx:format` invocations inside `jx:each` loops into a single contiguous worksheet conditional formatting rule so DataBars, 2/3-Color Scales, IconSets, Top10, and Duplicate rules evaluate across the entire expanded column.
+- **Pure-Managed Sheet/Range → Vector SVG Export (`NpoiSvgExporter`)**:
+  - `NpoiSvgExporter.ExportToString(...)`, `NpoiSvgExporter.ExportAllSheets(...)`, `builder.BuildAndFillToSvg(...)`, and `jxls fill --format svg`.
+  - Zero native binaries (no SkiaSharp/GDI+): renders column widths, row heights, merged cells, fills, borders, gridlines, XML-escaped aligned text, range cropping (`Range = "A1:F20"`), and base64-embedded PNG/JPEG worksheet pictures.
+- **Excel 365 Sheet Views & Cell Checkboxes (`jx:checkbox` & `.WithSheetView(...)`)**:
+  - `CheckboxCommand` (`jx:checkbox(value="${item.Done}" checkedText="☑" uncheckedText="☐" checkedColor="#16A34A" uncheckedColor="#9CA3AF" nativeBoolean="false" lastCell="...")`) with per-workbook style caching to stay well under Excel's 64K style limit.
+  - `.WithSheetView(...)` & `.WithSheetView(sheetName, ...)` (`SheetViewOptions` + `SheetViewPreWriteAction`) for worksheet tab hex color, gridlines, zoom percentage (10–400%), visibility (`Visible` / `Hidden` / `VeryHidden`), `DisplayFormulas`, `RightToLeft`, and `IsActiveSheet`.
+- **Validator & CLI**:
+  - Registered `chart`, `format`, and `checkbox` in `JxlsTemplateValidator.BuiltInCommands` (zero false warnings in `jxls validate`).
+
 ## [5.1.0] - 2027-01-02
 
 ### Added

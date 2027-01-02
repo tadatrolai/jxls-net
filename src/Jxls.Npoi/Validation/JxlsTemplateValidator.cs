@@ -40,7 +40,10 @@ namespace Jxls.Validation.Npoi
             StyleCommand.CommandName,
             ValidationCommand.CommandName,
             SparklineCommand.CommandName,
-            HtmlCommand.CommandName
+            HtmlCommand.CommandName,
+            ChartCommand.CommandName,
+            FormatCommand.CommandName,
+            CheckboxCommand.CommandName
         };
 
         /// <summary>

@@ -26,7 +26,12 @@ namespace Jxls.Transform.Npoi
             WithCommand(ValidationCommand.CommandName, typeof(ValidationCommand));
             WithCommand(SparklineCommand.CommandName, typeof(SparklineCommand));
             WithCommand(HtmlCommand.CommandName, typeof(HtmlCommand));
+            WithCommand(ChartCommand.CommandName, typeof(ChartCommand));
+            WithCommand(FormatCommand.CommandName, typeof(FormatCommand));
+            WithCommand(CheckboxCommand.CommandName, typeof(CheckboxCommand));
             WithPreWriteAction(new SparklinePreWriteAction());
+            WithPreWriteAction(new ChartPreWriteAction());
+            WithPreWriteAction(new FormatPreWriteAction());
             WithSheetCreator(new NpoiSheetCreator());
         }
 
@@ -179,6 +184,27 @@ namespace Jxls.Transform.Npoi
             var opt = new PiiRedactionOptions();
             configure?.Invoke(opt);
             return WithPreWriteAction(new SecuritySanitizationPreWriteAction(piiOptions: opt));
+        }
+
+        /// <summary>
+        /// Configures Excel worksheet view properties (tab color, gridlines, zoom, visibility,
+        /// formula display, RTL, active tab) across all sheets or only the specified sheet names.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithSheetView(Action<SheetViewOptions> configure, params string[] sheetNames)
+        {
+            if (configure == null) throw new ArgumentNullException(nameof(configure));
+            var opt = new SheetViewOptions();
+            configure(opt);
+            return WithPreWriteAction(new SheetViewPreWriteAction(opt, sheetNames));
+        }
+
+        /// <summary>
+        /// Configures Excel worksheet view properties for a specific worksheet by name.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithSheetView(string sheetName, Action<SheetViewOptions> configure)
+        {
+            if (string.IsNullOrWhiteSpace(sheetName)) throw new ArgumentException("Sheet name must not be empty.", nameof(sheetName));
+            return WithSheetView(configure, sheetName);
         }
     }
 }

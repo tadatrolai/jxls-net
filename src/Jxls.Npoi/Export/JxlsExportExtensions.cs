@@ -47,6 +47,15 @@ namespace Jxls.Npoi.Export
             return NpoiMarkdownExporter.ExportToString(excelMs, options);
         }
 
+        public static string BuildAndFillToSvg(
+            this JxlsNpoiTemplateFillerBuilder builder,
+            IDictionary<string, object?> data,
+            SvgExportOptions? options = null)
+        {
+            using var excelMs = FillToMemoryStream(builder, data);
+            return NpoiSvgExporter.ExportToString(excelMs, options);
+        }
+
         private static MemoryStream FillToMemoryStream(JxlsNpoiTemplateFillerBuilder builder, IDictionary<string, object?> data)
         {
             if (builder == null) throw new ArgumentNullException(nameof(builder));

@@ -194,11 +194,14 @@ namespace Jxls.Cli
                     case "md" or "markdown":
                         File.WriteAllText(outputPath, builder.BuildAndFillToMarkdown(data), System.Text.Encoding.UTF8);
                         break;
+                    case "svg":
+                        File.WriteAllText(outputPath, builder.BuildAndFillToSvg(data), System.Text.Encoding.UTF8);
+                        break;
                     case "xlsx" or "xls" or "":
                         builder.BuildAndFill(data, outputPath);
                         break;
                     default:
-                        return Fail(stderr, $"Unsupported --format '{resolvedFormat}'. Supported: xlsx, html, csv, json, md.", 2);
+                        return Fail(stderr, $"Unsupported --format '{resolvedFormat}'. Supported: xlsx, html, csv, json, md, svg.", 2);
                 }
 
                 stdout.WriteLine($"Generated: {outputPath}");
