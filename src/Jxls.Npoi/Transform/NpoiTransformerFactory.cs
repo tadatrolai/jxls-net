@@ -23,6 +23,7 @@ namespace Jxls.Transform.Npoi
         public PrivacyScrubOptions? PrivacyScrubOptions { get; set; }
         public SensitivityLabelOptions? SensitivityLabel { get; set; }
         public WorkbookOptimizationOptions? OptimizationOptions { get; set; }
+        public Jxls.Npoi.Template.ISubTemplateResolver? SubTemplateResolver { get; set; }
 
         public ITransformer Create(
             Stream template,
@@ -53,6 +54,10 @@ namespace Jxls.Transform.Npoi
             transformer.SetOutputStream(outputStream);
             if (transformer is NpoiTransformer npoiTransformer)
             {
+                if (SubTemplateResolver != null)
+                {
+                    npoiTransformer.SubTemplateResolver = SubTemplateResolver;
+                }
                 if (!string.IsNullOrEmpty(OutputPassword))
                 {
                     npoiTransformer.OutputPassword = OutputPassword;

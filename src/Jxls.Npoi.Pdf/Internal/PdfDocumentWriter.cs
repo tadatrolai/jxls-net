@@ -35,6 +35,7 @@ namespace Jxls.Npoi.Pdf.Internal
         public PdfCompliance Compliance { get; set; } = PdfCompliance.Standard;
         public PdfEncryption? Encryption { get; set; }
         public bool EnablePdfUa { get; set; }
+        public bool EnableFontSubsetting { get; set; } = true;
         public string DocumentLanguage { get; set; } = "en-US";
         public PdfUaStructureCollector UaStructure { get; } = new();
         public X509Certificate2? SigningCertificate { get; set; }
@@ -325,12 +326,15 @@ namespace Jxls.Npoi.Pdf.Internal
                     $"/ItalicAngle 0 /Ascent {_unicodeFont.Ascent} /Descent {_unicodeFont.Descent} " +
                     $"/CapHeight {_unicodeFont.CapHeight} /StemV 80 /FontFile2 {uniFileId} 0 R >>\nendobj\n");
 
-                // FontFile2 (compressed TTF stream)
-                byte[] compressedFont = MaybeEncryptStream(uniFileId, ZlibCompress(_unicodeFont.RawBytes));
+                // FontFile2 (compressed TTF stream, optionally subsetted in pure C#)
+                byte[] fontPayload = EnableFontSubsetting
+                    ? TrueTypeFontSubsetter.Subset(_unicodeFont.RawBytes, sortedGids)
+                    : _unicodeFont.RawBytes;
+                byte[] compressedFont = MaybeEncryptStream(uniFileId, ZlibCompress(fontPayload));
                 offsets[uniFileId] = buffer.Position;
                 WriteAscii(
                     $"{uniFileId} 0 obj\n" +
-                    $"<< /Length {compressedFont.Length} /Length1 {_unicodeFont.RawBytes.Length} /Filter /FlateDecode >>\nstream\n");
+                    $"<< /Length {compressedFont.Length} /Length1 {fontPayload.Length} /Filter /FlateDecode >>\nstream\n");
                 WriteBytes(compressedFont);
                 WriteAscii("\nendstream\nendobj\n");
 

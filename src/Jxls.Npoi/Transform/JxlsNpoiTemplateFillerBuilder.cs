@@ -4,7 +4,9 @@ using Jxls.Builder;
 using Jxls.Command.Npoi;
 using Jxls.Common;
 using Jxls.Npoi.Calculation;
+using Jxls.Npoi.Export;
 using Jxls.Npoi.Security;
+using Jxls.Npoi.Template;
 
 namespace Jxls.Transform.Npoi
 {
@@ -39,6 +41,7 @@ namespace Jxls.Transform.Npoi
             WithCommand(TableCommand.CommandName, typeof(TableCommand));
             WithCommand(SlicerCommand.CommandName, typeof(SlicerCommand));
             WithCommand(FormControlCommand.CommandName, typeof(FormControlCommand));
+            WithCommand(IncludeCommand.CommandName, typeof(IncludeCommand));
             WithPreWriteAction(new SparklinePreWriteAction());
             WithPreWriteAction(new TablePreWriteAction());
             WithPreWriteAction(new SlicerPreWriteAction());
@@ -110,6 +113,22 @@ namespace Jxls.Transform.Npoi
         /// </summary>
         public JxlsNpoiTemplateFillerBuilder WithAutoFilter(string rangeRef, params string[] sheetNames)
             => WithPreWriteAction(new AutoFilterPreWriteAction(rangeRef, sheetNames));
+
+        /// <summary>
+        /// Automatically adjusts column widths and wrapped row heights across output sheets using
+        /// <see cref="PureManagedAutoFitEngine"/> (100% pure managed, works on Linux/Docker without libgdiplus).
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithPureManagedAutoFit(AutoFitOptions? options = null, params string[] sheetNames)
+            => WithPreWriteAction(new AutoFitPreWriteAction(options, sheetNames));
+
+        /// <summary>
+        /// Registers an <see cref="ISubTemplateResolver"/> used by <c>jx:include</c> commands during template fill.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithSubTemplateResolver(ISubTemplateResolver resolver)
+        {
+            _transformerFactory.SubTemplateResolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+            return this;
+        }
 
         /// <summary>
         /// Sets the password used to decrypt a password-protected <c>.xlsx</c> template workbook.

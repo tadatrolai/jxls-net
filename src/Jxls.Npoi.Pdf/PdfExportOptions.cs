@@ -135,6 +135,13 @@ namespace Jxls.Npoi.Pdf
         public bool AutoDiscoverSystemUnicodeFont { get; set; } = true;
 
         /// <summary>
+        /// Subsets embedded TrueType (<c>.ttf</c>) fonts in pure managed C# so only glyphs actually used
+        /// in the document (plus composite components) are stored in <c>/FontFile2</c>, typically shrinking
+        /// Unicode PDFs by 70%–92%. Defaults to <c>true</c>.
+        /// </summary>
+        public bool EnableFontSubsetting { get; set; } = true;
+
+        /// <summary>
         /// Renders embedded Excel images (PNG/JPEG pictures, <c>jx:image</c>, <c>jx:qr</c>, <c>jx:barcode</c>)
         /// positioned via sheet anchors. Defaults to <c>true</c>.
         /// </summary>

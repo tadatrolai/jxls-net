@@ -43,6 +43,7 @@ namespace Jxls.Transform.Npoi
         public SensitivityLabelOptions? SensitivityLabel { get; set; }
         public WorkbookOptimizationOptions? OptimizationOptions { get; set; }
 
+        public Jxls.Npoi.Template.ISubTemplateResolver? SubTemplateResolver { get; set; }
         public override bool IsForwardOnly => IsStreaming;
         protected bool IsStreaming => _isSxsff;
 

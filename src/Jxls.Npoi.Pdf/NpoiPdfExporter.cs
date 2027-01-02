@@ -86,6 +86,7 @@ namespace Jxls.Npoi.Pdf
             {
                 Compliance = options.Compliance,
                 EnablePdfUa = options.EnablePdfUa,
+                EnableFontSubsetting = options.EnableFontSubsetting,
                 DocumentLanguage = options.DocumentLanguage,
                 SigningCertificate = options.SigningCertificate,
                 SignatureReason = options.SignatureReason,

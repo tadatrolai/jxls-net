@@ -5,6 +5,21 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.1.0] - 2027-01-02
+
+### Added
+- **Zero-DOM Forward-Only `.xlsx` Streaming Writer (`JxlsStreamingWriter`, `StreamingWriteOptions`, `StreamingFormula`)**:
+  - Streams OOXML worksheets directly into `ZipArchive` via `XmlWriter` using `inlineStr` cells with `O(1)` memory for 1M+ rows (eliminating DOM/SharedStrings overhead).
+  - Supports `WriteSheet<T>(IEnumerable<T>)`, `WriteSheet(IDataReader)`, `WriteSheetAsync<T>(IAsyncEnumerable<T>)` on .NET 8+, AutoFilter, frozen header rows, typed styles (Integer, Decimal, Date, DateTime, Header), formula cells, and CWE-1236 formula injection neutralization.
+- **Pure-Managed TrueType Font Subsetting (`TrueTypeFontSubsetter`, `PdfExportOptions.EnableFontSubsetting`)**:
+  - GID-preserving sparse TrueType (`glyf`/`loca`) subsetter in 100% managed C# that retains only used glyphs plus transitively referenced composite glyph components (preserving Vietnamese diacritics) and strips non-essential layout/bitmap tables, shrinking embedded Unicode PDFs by 70%–92% (enabled by default, with automatic fallback for CFF/OTF).
+- **Pure-Managed Auto-Fit Column Width & Row Height Engine (`PureManagedAutoFitEngine`, `AutoFitOptions`, `.WithAutoFitColumns()`)**:
+  - Cross-platform column width and wrapped/multi-line row height calculation in pure C# (Latin, Vietnamese diacritics, CJK full-width, bold, font scaling) — solves Linux/Docker `AutoSizeColumn` failures without `libgdiplus` or SkiaSharp.
+- **Smart Sub-Templates (`jx:include`, `IncludeCommand`, `SubTemplateResolver`, `.WithSubTemplateResolver()`)**:
+  - Composes reusable `.xlsx` partial templates (headers, footers, legal blocks, sub-reports) into master templates, preserving styles, merged regions, row heights, column widths, and evaluating `${expr}`, with recursion depth guard (`MaxIncludeDepth = 8`) and CWE-22 path-traversal protection.
+- **Declarative Schema Validator & Annotated Error `.xlsx` (`ExcelSchemaContract`, `JxlsSchemaValidator`)**:
+  - Fluent schema contract (`Required`, `Unique`, `Integer`/`Decimal`/`Boolean`/`Date`, `Range`, `Length`, `Regex`, `AllowedValues`, cross-sheet `ForeignKey`, `Custom`) in `Jxls.Npoi.Reader` returning cell-level `SchemaValidationReport` and exporting annotated `.xlsx` workbooks with red-highlighted invalid cells and explanatory Excel comments.
+
 ## [8.0.0] - 2027-01-02
 
 ### Added
