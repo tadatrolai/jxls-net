@@ -117,4 +117,7 @@ JxlsNpoiTemplateFillerBuilder.NewInstance()
 - `Jxls.Command`: `EachCommand`, `IfCommand`, `GridCommand`, `UpdateCellCommand`, `ICellDataUpdater`
 - `Jxls.Command.Npoi`: `MergeCellsCommand`, `AreaColumnMergeCommand`, `AutoRowHeightCommand`, `ImageCommand`
 - `Jxls.Template`: `SimpleExporter`
-- `Jxls.Common`: `CellRef`, `AreaRef`, `CellData`, `ImageType`, `GroupData`
+- `Jxls.Common`: `CellRef`, `AreaRef`, `CellData`, `ImageType`, `GroupData`, `JsonContextExtensions`
+- `Jxls.Validation.Npoi`: `JxlsTemplateValidator`, `TemplateValidationOptions`, `TemplateValidationResult`, `TemplateValidationIssue`
+- `Jxls.Npoi.Pdf` *(optional package)*: `NpoiPdfExporter`, `PdfExportOptions`, `JxlsPdfBuilderExtensions.BuildAndFillToPdf`
+- `Jxls.Cli` *(dotnet tool `jxls`)*: `jxls validate <template.xlsx> [--data sample.json] [--json]`, `jxls fill <template.xlsx> --data data.json --out out.xlsx`

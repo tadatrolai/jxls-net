@@ -54,6 +54,8 @@ jobs:
           dotnet pack src/Jxls.Npoi/Jxls.Npoi.csproj --configuration Release --no-build --output ./artifacts /p:Version=${{ steps.ver.outputs.version }}
           dotnet pack src/Jxls.Extensions.DependencyInjection/Jxls.Extensions.DependencyInjection.csproj --configuration Release --no-build --output ./artifacts /p:Version=${{ steps.ver.outputs.version }}
           dotnet pack src/Jxls.Npoi.Barcodes/Jxls.Npoi.Barcodes.csproj --configuration Release --no-build --output ./artifacts /p:Version=${{ steps.ver.outputs.version }}
+          dotnet pack src/Jxls.Npoi.Pdf/Jxls.Npoi.Pdf.csproj --configuration Release --no-build --output ./artifacts /p:Version=${{ steps.ver.outputs.version }}
+          dotnet pack src/Jxls.Cli/Jxls.Cli.csproj --configuration Release --no-build --output ./artifacts /p:Version=${{ steps.ver.outputs.version }}
 
       - name: NuGet Login (Trusted Publishing OIDC)
         id: login

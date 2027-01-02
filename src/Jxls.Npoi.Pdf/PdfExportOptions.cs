@@ -1,0 +1,106 @@
+using System.Collections.Generic;
+
+namespace Jxls.Npoi.Pdf
+{
+    /// <summary>
+    /// Standard PDF page sizes (portrait dimensions in points, 72 pt = 1 inch).
+    /// </summary>
+    public enum PdfPageSize
+    {
+        /// <summary>ISO A4 (595.28 x 841.89 pt).</summary>
+        A4,
+        /// <summary>US Letter (612 x 792 pt).</summary>
+        Letter,
+        /// <summary>US Legal (612 x 1008 pt).</summary>
+        Legal,
+        /// <summary>ISO A3 (841.89 x 1190.55 pt).</summary>
+        A3,
+        /// <summary>Custom dimensions specified via <see cref="PdfExportOptions.CustomWidthPt"/> and <see cref="PdfExportOptions.CustomHeightPt"/>.</summary>
+        Custom
+    }
+
+    /// <summary>
+    /// Configuration options for exporting NPOI Excel workbooks to PDF via <see cref="NpoiPdfExporter"/>.
+    /// </summary>
+    public sealed class PdfExportOptions
+    {
+        /// <summary>Page size. Defaults to <see cref="PdfPageSize.A4"/>.</summary>
+        public PdfPageSize PageSize { get; set; } = PdfPageSize.A4;
+
+        /// <summary>Custom page width in points (used when <see cref="PageSize"/> is <see cref="PdfPageSize.Custom"/>).</summary>
+        public float CustomWidthPt { get; set; } = 595.28f;
+
+        /// <summary>Custom page height in points (used when <see cref="PageSize"/> is <see cref="PdfPageSize.Custom"/>).</summary>
+        public float CustomHeightPt { get; set; } = 841.89f;
+
+        /// <summary>
+        /// Forces landscape (<c>true</c>) or portrait (<c>false</c>) orientation.
+        /// When <c>null</c> (default), reads <c>sheet.PrintSetup.Landscape</c>.
+        /// </summary>
+        public bool? Landscape { get; set; }
+
+        /// <summary>Top page margin in points (default 36 pt = 0.5 in).</summary>
+        public float MarginTopPt { get; set; } = 36f;
+
+        /// <summary>Bottom page margin in points (default 36 pt = 0.5 in).</summary>
+        public float MarginBottomPt { get; set; } = 36f;
+
+        /// <summary>Left page margin in points (default 36 pt = 0.5 in).</summary>
+        public float MarginLeftPt { get; set; } = 36f;
+
+        /// <summary>Right page margin in points (default 36 pt = 0.5 in).</summary>
+        public float MarginRightPt { get; set; } = 36f;
+
+        /// <summary>
+        /// Scales column widths proportionally so all populated columns fit within the printable page width.
+        /// Defaults to <c>true</c>.
+        /// </summary>
+        public bool FitColumnsToPageWidth { get; set; } = true;
+
+        /// <summary>Draws light gray gridlines around cells without explicit borders. Defaults to <c>false</c>.</summary>
+        public bool ShowGridlines { get; set; } = false;
+
+        /// <summary>Renders a subtle page footer (<c>Page X of Y</c>). Defaults to <c>true</c>.</summary>
+        public bool ShowPageNumbers { get; set; } = true;
+
+        /// <summary>Evaluates workbook formulas before rendering. Defaults to <c>true</c>.</summary>
+        public bool EvaluateFormulas { get; set; } = true;
+
+        /// <summary>Compresses PDF page content streams with RFC 1950 zlib (<c>/FlateDecode</c>). Defaults to <c>true</c>.</summary>
+        public bool CompressStreams { get; set; } = true;
+
+        /// <summary>Default font size in points when a cell has no explicit font height. Defaults to 9 pt.</summary>
+        public float DefaultFontSizePt { get; set; } = 9f;
+
+        /// <summary>
+        /// Optional subset of sheet names to export. When <c>null</c> or empty, exports all visible sheets.
+        /// </summary>
+        public IReadOnlyList<string>? SheetNames { get; set; }
+
+        internal (float Width, float Height) ResolveDimensions(bool isLandscape)
+        {
+            float w, h;
+            switch (PageSize)
+            {
+                case PdfPageSize.Letter:
+                    w = 612f; h = 792f;
+                    break;
+                case PdfPageSize.Legal:
+                    w = 612f; h = 1008f;
+                    break;
+                case PdfPageSize.A3:
+                    w = 841.89f; h = 1190.55f;
+                    break;
+                case PdfPageSize.Custom:
+                    w = CustomWidthPt > 72f ? CustomWidthPt : 595.28f;
+                    h = CustomHeightPt > 72f ? CustomHeightPt : 841.89f;
+                    break;
+                case PdfPageSize.A4:
+                default:
+                    w = 595.28f; h = 841.89f;
+                    break;
+            }
+            return isLandscape ? (h, w) : (w, h);
+        }
+    }
+}

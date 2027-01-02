@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <RootNamespace>Jxls.Npoi.Pdf</RootNamespace>
+    <AssemblyName>Jxls.Npoi.Pdf</AssemblyName>
+    <PackageId>Jxls.Npoi.Pdf</PackageId>
+    <Description>Pure-managed, cross-platform Excel-to-PDF export extension for Jxls.Net (Jxls.Npoi) with zero native or System.Drawing dependencies.</Description>
+    <PackageTags>$(PackageTags);pdf;excel-to-pdf;export;reporting</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jxls.Npoi\Jxls.Npoi.csproj" />
+  </ItemGroup>
+</Project>

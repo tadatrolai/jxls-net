@@ -14,7 +14,7 @@
 ## Features
 
 - **100% Declarative Excel Templates**: `jx:area`, `jx:each` (`select`, `orderBy`, `groupBy`, `groupOutline`, `collapseOutline`, `direction="RIGHT"`, `multisheet`), `jx:if` (`ifArea` / `elseArea`), `jx:grid`, `jx:updateCell`, `jx:mergeCells`, `jx:areaColumnMerge`, `jx:autoRowHeight`, `jx:image`, `jx:pageBreak`, `jx:comment`.
-- **Enterprise Visual & Reporting Features**: Cross-platform diagonal text/image **Watermarks** (`.WithWatermark`), **Conditional Formatting** contiguous range auto-expansion, **AutoFilter** auto-expansion (`.WithAutoFilter`), **Outline Row Grouping**, **Internal Sheet Hyperlinks** (`util.SheetLink`), **Smart Ranges** (Charts, Named Ranges, Pivot Tables), **Dynamic Print Setup** (`.WithAutoPrintArea`, `.WithRepeatingRows`, `.WithHeaderFooterEvaluation`), **Sheet Protection** (`.WithSheetProtection`), and optional **QR / 1D Barcode** (`Jxls.Npoi.Barcodes`).
+- **Enterprise Visual & Reporting Features**: Cross-platform diagonal text/image **Watermarks** (`.WithWatermark`), **Conditional Formatting** contiguous range auto-expansion, **AutoFilter** auto-expansion (`.WithAutoFilter`), **Outline Row Grouping**, **Internal Sheet Hyperlinks** (`util.SheetLink`), **Smart Ranges** (Charts, Named Ranges, Pivot Tables), **Dynamic Print Setup** (`.WithAutoPrintArea`, `.WithRepeatingRows`, `.WithHeaderFooterEvaluation`), **Sheet Protection** (`.WithSheetProtection`), **QR / 1D Barcode** (`Jxls.Npoi.Barcodes`), **Template Linter & CI/CD CLI** (`JxlsTemplateValidator` & `Jxls.Cli`), and pure-managed **Excel-to-PDF Export** (`Jxls.Npoi.Pdf`).
 - **Automatic Excel Formula Expansion**: `SUM(B3)` automatically rewrites to `SUM(B3:B102)` after dynamic row/column expansion (`StandardFormulaProcessor` & `FastFormulaProcessor`).
 - **Full `.xlsx`, `.xls`, and `SXSSF` Streaming Support**: Powered by **NPOI 2.8.1** (Apache-2.0).
 - **Sandboxed Expression Engine**: Powered by **DynamicExpresso.Core** (MIT) — supports POCOs, `IDictionary<string, object?>`, `ExpandoObject`, nested properties, arithmetic/ternary, and case-insensitive lookup (existing Java JXLS templates like `${emp.name}` work directly with C# `Employee.Name`).
@@ -78,6 +78,39 @@ using Jxls.Common;
 var data = JsonContextExtensions.ParseJsonObject(jsonString);
 // Or attach a JSON array/stream to an existing context:
 data.PutJson("items", jsonArrayString);
+```
+
+### Template Validation (CI/CD Linter & CLI)
+
+```csharp
+using Jxls.Validation.Npoi;
+
+var result = JxlsTemplateValidator.ValidateFile("template.xlsx", new TemplateValidationOptions
+{
+    SampleJsonData = File.ReadAllText("sample.json")
+});
+if (!result.IsValid) throw new InvalidOperationException(result.ToString());
+```
+
+```bash
+dotnet tool install -g Jxls.Cli
+jxls validate template.xlsx --data sample.json --json
+jxls fill template.xlsx --data sample.json --out report.xlsx
+```
+
+### Pure-Managed Excel-to-PDF Export (`Jxls.Npoi.Pdf`)
+
+```csharp
+using Jxls.Npoi.Pdf;
+using Jxls.Transform.Npoi;
+
+JxlsNpoiTemplateFillerBuilder.NewInstance()
+    .WithTemplate("invoice.xlsx")
+    .BuildAndFillToPdf(data, "invoice.pdf", new PdfExportOptions
+    {
+        PageSize = PdfPageSize.A4,
+        FitColumnsToPageWidth = true
+    });
 ```
 
 *(Formula recalculation before saving is enabled by default via `WithRecalculateFormulasBeforeSaving(true)`.)*

@@ -5,6 +5,19 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] - 2027-01-02
+
+### Added
+- **Static & Dry-Run Template Validator (`JxlsTemplateValidator` in `Jxls.Npoi`)**:
+  - Pre-flight CI/CD linter (`JxlsTemplateValidator.Validate` / `ValidateFile`) detecting corrupted workbooks (`JX001`), missing `jx:area` (`JX002`), malformed command syntax/unclosed quotes (`JX003`), unknown `jx:*` commands (`JX004`), missing/backwards/invalid `lastCell` (`JX005`), unclosed `${...}` expressions (`JX006`), empty `${}` placeholders (`JX007`), and optional dry-run JSON fill failures (`JX008`).
+- **`Jxls.Cli` (.NET Global Tool `jxls`)**:
+  - Install via `dotnet tool install -g Jxls.Cli`.
+  - `jxls validate <template.xlsx> [--data sample.json] [--extra-commands qr,barcode] [--json]` with CI-friendly exit codes (`0` valid, `1` validation errors, `2` usage/IO error).
+  - `jxls fill <template.xlsx> --data <data.json> --out <output.xlsx>` for zero-code CLI report generation.
+- **Pure-Managed Cross-Platform Excel-to-PDF Export (`Jxls.Npoi.Pdf`)**:
+  - New Apache-2.0 package (`netstandard2.0;net8.0`) with **zero native or `System.Drawing` dependencies** and **zero third-party PDF licensing restrictions**.
+  - `NpoiPdfExporter.Export` / `ExportToBytes` and fluent `JxlsNpoiTemplateFillerBuilder.BuildAndFillToPdf(...)` supporting cell styles (bold/italic/colors/fills/borders/alignment), merged cells, evaluated formulas, proportional column fit-to-page scaling, landscape/portrait detection, manual row page breaks, repeating header rows, page numbers, and RFC 1950 zlib (`FlateDecode`) compression.
+
 ## [3.5.0] - 2027-01-02
 
 ### Added

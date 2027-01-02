@@ -18,5 +18,7 @@
     <ProjectReference Include="..\..\src\Jxls.Npoi\Jxls.Npoi.csproj" />
     <ProjectReference Include="..\..\src\Jxls.Extensions.DependencyInjection\Jxls.Extensions.DependencyInjection.csproj" />
     <ProjectReference Include="..\..\src\Jxls.Npoi.Barcodes\Jxls.Npoi.Barcodes.csproj" />
+    <ProjectReference Include="..\..\src\Jxls.Npoi.Pdf\Jxls.Npoi.Pdf.csproj" />
+    <ProjectReference Include="..\..\src\Jxls.Cli\Jxls.Cli.csproj" />
   </ItemGroup>
 </Project>
