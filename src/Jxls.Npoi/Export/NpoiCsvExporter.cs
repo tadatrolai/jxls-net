@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using Jxls.Npoi.Security;
 using NPOI.SS.UserModel;
 
 namespace Jxls.Npoi.Export
@@ -13,6 +14,7 @@ namespace Jxls.Npoi.Export
         public bool EvaluateFormulas { get; set; } = true;
         public string? SheetName { get; set; }
         public string LineEnding { get; set; } = "\r\n";
+        public FormulaInjectionMode FormulaInjectionMode { get; set; } = FormulaInjectionMode.None;
     }
 
     /// <summary>
@@ -58,6 +60,10 @@ namespace Jxls.Npoi.Export
                 if (row != null && row.LastCellNum > maxCol) maxCol = row.LastCellNum;
             }
 
+            FormulaInjectionOptions? injectionOpts = options.FormulaInjectionMode != FormulaInjectionMode.None
+                ? new FormulaInjectionOptions { Mode = options.FormulaInjectionMode }
+                : null;
+
             for (int r = firstRow; r <= lastRow; r++)
             {
                 if (r > firstRow) sb.Append(options.LineEnding);
@@ -67,6 +73,10 @@ namespace Jxls.Npoi.Export
                     if (c > 0) sb.Append(options.Delimiter);
                     var cell = row?.GetCell(c);
                     string text = cell != null ? NpoiHtmlExporter.FormatCellText(cell, formatter) : string.Empty;
+                    if (injectionOpts != null)
+                    {
+                        text = SecuritySanitizationPreWriteAction.SanitizeFormulaInjection(text, injectionOpts, sheet.SheetName, $"R{r + 1}C{c + 1}");
+                    }
                     AppendCsvField(sb, text, options.Delimiter);
                 }
             }

@@ -2,12 +2,15 @@ using System;
 using Jxls.Builder;
 using Jxls.Command.Npoi;
 using Jxls.Common;
+using Jxls.Npoi.Calculation;
+using Jxls.Npoi.Security;
 
 namespace Jxls.Transform.Npoi
 {
     public class JxlsNpoiTemplateFillerBuilder : JxlsTemplateFillerBuilder<JxlsNpoiTemplateFillerBuilder>
     {
         private readonly NpoiTransformerFactory _transformerFactory = new();
+        private FormulaEvaluationOptions? _formulaEvaluationOptions;
 
         public JxlsNpoiTemplateFillerBuilder()
         {
@@ -128,6 +131,54 @@ namespace Jxls.Transform.Npoi
             var props = new JxlsDocumentProperties();
             configure(props);
             return WithPreWriteAction(new DocumentPropertiesPreWriteAction(props));
+        }
+
+        /// <summary>
+        /// Evaluates Excel formulas in-process (including modern polyfills like <c>XLOOKUP</c>, <c>IFS</c>,
+        /// <c>TEXTJOIN</c>, <c>SWITCH</c>, <c>IFNA</c>, <c>MAXIFS</c>, <c>MINIFS</c> and custom UDFs)
+        /// before saving the workbook so cached values are accurate without Microsoft Excel installed.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithFormulaEvaluation(Action<FormulaEvaluationOptions>? configure = null)
+        {
+            bool firstRegistration = _formulaEvaluationOptions == null;
+            _formulaEvaluationOptions ??= new FormulaEvaluationOptions();
+            configure?.Invoke(_formulaEvaluationOptions);
+            if (firstRegistration)
+            {
+                WithPreWriteAction(new FormulaEvaluationPreWriteAction(_formulaEvaluationOptions));
+            }
+            return this;
+        }
+
+        /// <summary>
+        /// Registers a custom C# User-Defined Function (UDF) callable from workbook formulas (e.g. <c>=TAX_VN(B2)</c>)
+        /// and enables in-process formula evaluation.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithCustomFunction(string name, Func<object?[], object?> implementation)
+            => WithFormulaEvaluation(opt => opt.RegisterFunction(name, implementation));
+
+        /// <summary>
+        /// Neutralizes Excel/CSV Formula Injection (CWE-1236 / DDE payloads) in string cells without altering
+        /// legitimate template formula cells.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithFormulaInjectionProtection(
+            FormulaInjectionMode mode = FormulaInjectionMode.EscapeWithSingleQuote,
+            Action<FormulaInjectionOptions>? configure = null)
+        {
+            var opt = new FormulaInjectionOptions { Mode = mode };
+            configure?.Invoke(opt);
+            return WithPreWriteAction(new SecuritySanitizationPreWriteAction(formulaOptions: opt));
+        }
+
+        /// <summary>
+        /// Automatically redacts Personally Identifiable Information (emails, phone numbers, credit cards,
+        /// national IDs, or custom regex rules) in string cells before writing the output workbook.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithPiiRedaction(Action<PiiRedactionOptions>? configure = null)
+        {
+            var opt = new PiiRedactionOptions();
+            configure?.Invoke(opt);
+            return WithPreWriteAction(new SecuritySanitizationPreWriteAction(piiOptions: opt));
         }
     }
 }

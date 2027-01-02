@@ -5,6 +5,23 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.1.0] - 2027-01-02
+
+### Added
+- **In-Process Formula Calculation & Custom UDF Engine (`Jxls.Npoi.Calculation`)**:
+  - `.WithFormulaEvaluation(...)` evaluates workbook formulas in-process via NPOI `IFormulaEvaluator` so cached values are accurate in headless microservices and PDF/HTML/CSV/JSON exports without Microsoft Excel installed.
+  - Pure-managed polyfills for modern Excel functions: `IFNA`, `IFS`, `SWITCH`, `TEXTJOIN`, `XLOOKUP`, `MAXIFS`, `MINIFS`.
+  - `.WithCustomFunction("NAME", args => ...)` registers arbitrary C# User-Defined Functions (UDFs) callable directly from Excel formulas.
+- **Formula Injection (CWE-1236) & PII Redaction Guard (`Jxls.Npoi.Security`)**:
+  - `.WithFormulaInjectionProtection(FormulaInjectionMode.EscapeWithSingleQuote | StripLeadingTriggers | ThrowOnDetection)` neutralizes DDE/formula injection payloads in string cells while leaving legitimate template formula cells untouched, plus CSV export guard via `CsvExportOptions.FormulaInjectionMode`.
+  - `.WithPiiRedaction(...)` masks emails, phone numbers, credit cards, national IDs, and custom ReDoS-safe timeout-guarded regex rules with structured `SecurityAuditEvent` callbacks.
+- **Compiled Template Cache & Parallel Batch Engine (`Jxls.Npoi.Batch`)**:
+  - `JxlsTemplateCache` provides thread-safe O(1) bounded LRU caching of raw template bytes with hit/miss metrics.
+  - `JxlsBatchProcessor.FillBatchAsync` generates individualized workbooks in parallel with bounded concurrency (`MaxDegreeOfParallelism`), `IProgress<JxlsBatchProgress>`, `CancellationToken`, and OpenTelemetry `ActivitySource("Jxls.Net")` instrumentation on .NET 8+.
+- **Code-First Fluent Template Builder & `jxls scaffold` CLI (`Jxls.Npoi.Template` & `Jxls.Cli`)**:
+  - `JxlsTemplateBuilder` creates valid, styled JXLS `.xlsx` templates 100% in C# fluent code (`Title`, `HeaderRow`, `Each`, `TotalRow`, `Command`, `ColumnWidths`) without opening Excel.
+  - `TemplateScaffolder` & `jxls scaffold <template.xlsx> --lang csharp|json-schema|sample-json` reverse-engineer any JXLS template into strongly-typed C# DTOs, JSON Schema (draft 2020-12), or valid sample JSON payloads.
+
 ## [5.0.0] - 2027-01-02
 
 ### Added

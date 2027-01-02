@@ -7,6 +7,7 @@ using System.Text.Json;
 using Jxls.Common;
 using Jxls.Npoi.Diff;
 using Jxls.Npoi.Export;
+using Jxls.Npoi.Template;
 using Jxls.Transform.Npoi;
 using Jxls.Validation.Npoi;
 
@@ -44,6 +45,7 @@ namespace Jxls.Cli
                 "validate" => RunValidate(args.Skip(1).ToArray(), stdout, stderr),
                 "fill" => RunFill(args.Skip(1).ToArray(), stdout, stderr),
                 "diff" => RunDiff(args.Skip(1).ToArray(), stdout, stderr),
+                "scaffold" => RunScaffold(args.Skip(1).ToArray(), stdout, stderr),
                 _ => Fail(stderr, $"Unknown command '{args[0]}'. Run 'jxls --help' for usage.", 2)
             };
         }
@@ -291,14 +293,86 @@ namespace Jxls.Cli
             }
         }
 
+        private static int RunScaffold(string[] args, TextWriter stdout, TextWriter stderr)
+        {
+            if (args.Length == 0)
+            {
+                return Fail(stderr, "Missing template file path. Usage: jxls scaffold <template.xlsx> [--lang csharp|json-schema|sample-json] [--namespace MyApp.Models] [--root ReportContext] [--out path]", 2);
+            }
+
+            string templatePath = args[0];
+            string lang = "csharp";
+            string? outputPath = null;
+            var options = new TemplateScaffoldOptions();
+
+            for (int i = 1; i < args.Length; i++)
+            {
+                switch (args[i])
+                {
+                    case "--lang" or "-l" when i + 1 < args.Length:
+                        lang = args[++i].Trim().ToLowerInvariant();
+                        break;
+                    case "--namespace" or "-n" when i + 1 < args.Length:
+                        options.Namespace = args[++i];
+                        break;
+                    case "--root" or "-r" when i + 1 < args.Length:
+                        options.RootClassName = args[++i];
+                        break;
+                    case "--out" or "-o" when i + 1 < args.Length:
+                        outputPath = args[++i];
+                        break;
+                    default:
+                        return Fail(stderr, $"Unknown option '{args[i]}'.", 2);
+                }
+            }
+
+            if (!File.Exists(templatePath))
+            {
+                return Fail(stderr, $"Template file not found: {templatePath}", 2);
+            }
+
+            try
+            {
+                string generated = lang switch
+                {
+                    "csharp" or "cs" => TemplateScaffolder.GenerateCSharpFromFile(templatePath, options),
+                    "json-schema" or "schema" => TemplateScaffolder.GenerateJsonSchemaFromFile(templatePath, options),
+                    "sample-json" or "sample" or "json" => TemplateScaffolder.GenerateSampleJsonFromFile(templatePath, options),
+                    _ => string.Empty
+                };
+
+                if (string.IsNullOrEmpty(generated))
+                {
+                    return Fail(stderr, $"Unsupported --lang '{lang}'. Supported: csharp, json-schema, sample-json.", 2);
+                }
+
+                if (!string.IsNullOrWhiteSpace(outputPath))
+                {
+                    File.WriteAllText(outputPath, generated, System.Text.Encoding.UTF8);
+                    stdout.WriteLine($"Generated ({lang}): {outputPath}");
+                }
+                else
+                {
+                    stdout.Write(generated);
+                }
+
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                return Fail(stderr, $"Failed to scaffold template: {ex.Message}", 1);
+            }
+        }
+
         private static void PrintUsage(TextWriter stdout)
         {
-            stdout.WriteLine("Jxls.Net CLI — Validate, fill, and diff JXLS Excel templates.");
+            stdout.WriteLine("Jxls.Net CLI — Validate, fill, diff, and scaffold JXLS Excel templates.");
             stdout.WriteLine();
             stdout.WriteLine("Usage:");
             stdout.WriteLine("  jxls validate <template.xlsx> [--data sample.json] [--extra-commands qr,barcode] [--json] [--allow-no-area]");
             stdout.WriteLine("  jxls fill <template.xlsx> --data <data.json> --out <output.xlsx|html|csv|json|md> [--format xlsx|html|csv|json|md]");
             stdout.WriteLine("  jxls diff <expected.xlsx> <actual.xlsx> [--ignore-styles] [--ignore-formulas] [--ignore-merges] [--tolerance 0.001] [--json|--markdown]");
+            stdout.WriteLine("  jxls scaffold <template.xlsx> [--lang csharp|json-schema|sample-json] [--namespace MyApp.Models] [--root ReportContext] [--out path]");
             stdout.WriteLine("  jxls --version | --help");
         }
 
