@@ -35,6 +35,7 @@ namespace Jxls.Transform.Npoi
             WithCommand(HyperlinkCommand.CommandName, typeof(HyperlinkCommand));
             WithCommand(ShapeCommand.CommandName, typeof(ShapeCommand));
             WithCommand(SubtotalCommand.CommandName, typeof(SubtotalCommand));
+            WithCommand(ThreadedCommentCommand.CommandName, typeof(ThreadedCommentCommand));
             WithPreWriteAction(new SparklinePreWriteAction());
             WithPreWriteAction(new ChartPreWriteAction());
             WithPreWriteAction(new FormatPreWriteAction());
@@ -277,6 +278,40 @@ namespace Jxls.Transform.Npoi
             var options = new TocOptions();
             configure?.Invoke(options);
             return WithPreWriteAction(new TableOfContentsPreWriteAction(options));
+        }
+
+        /// <summary>
+        /// Scrubs document privacy metadata (Author, LastModifiedBy, Company, Manager, Custom XML, and optionally
+        /// hidden sheets/rows/columns/comments) from the generated <c>.xlsx</c> workbook for GDPR compliance.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithPrivacyScrubber(Action<PrivacyScrubOptions>? configure = null)
+        {
+            var options = new PrivacyScrubOptions();
+            configure?.Invoke(options);
+            _transformerFactory.PrivacyScrubOptions = options;
+            return this;
+        }
+
+        /// <summary>
+        /// Applies a Microsoft Purview / Azure Information Protection (MSIP) Sensitivity Label
+        /// to <c>docProps/custom.xml</c> on the generated <c>.xlsx</c> workbook.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithSensitivityLabel(SensitivityLabelOptions label)
+        {
+            _transformerFactory.SensitivityLabel = label ?? throw new ArgumentNullException(nameof(label));
+            return this;
+        }
+
+        /// <summary>
+        /// Applies a Microsoft Purview / MSIP Sensitivity Label by name (e.g. <c>"Confidential"</c>, <c>"Internal"</c>).
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithSensitivityLabel(string labelName, string? labelId = null)
+        {
+            if (string.IsNullOrWhiteSpace(labelName)) throw new ArgumentException("Label name must not be empty.", nameof(labelName));
+            var opt = new SensitivityLabelOptions { LabelName = labelName.Trim() };
+            if (!string.IsNullOrWhiteSpace(labelId)) opt.LabelId = labelId!.Trim();
+            _transformerFactory.SensitivityLabel = opt;
+            return this;
         }
     }
 }

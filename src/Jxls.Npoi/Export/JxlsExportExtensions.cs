@@ -56,6 +56,25 @@ namespace Jxls.Npoi.Export
             return NpoiSvgExporter.ExportToString(excelMs, options);
         }
 
+        public static byte[] BuildAndFillToOds(
+            this JxlsNpoiTemplateFillerBuilder builder,
+            IDictionary<string, object?> data,
+            OdsExportOptions? options = null)
+        {
+            using var excelMs = FillToMemoryStream(builder, data);
+            return NpoiOdsExporter.ExportToBytes(excelMs, options);
+        }
+
+        public static void BuildAndFillToOds(
+            this JxlsNpoiTemplateFillerBuilder builder,
+            IDictionary<string, object?> data,
+            Stream odsOutputStream,
+            OdsExportOptions? options = null)
+        {
+            using var excelMs = FillToMemoryStream(builder, data);
+            NpoiOdsExporter.Export(excelMs, odsOutputStream, options);
+        }
+
         private static MemoryStream FillToMemoryStream(JxlsNpoiTemplateFillerBuilder builder, IDictionary<string, object?> data)
         {
             if (builder == null) throw new ArgumentNullException(nameof(builder));

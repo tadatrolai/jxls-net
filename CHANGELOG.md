@@ -5,6 +5,27 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.0.0] - 2027-01-02
+
+### Added
+- **Vector Chart Rendering in PDF & SVG (`ChartDataExtractor`, `NpoiSvgExporter`, `PdfChartRenderer`, `NpoiPdfExporter`)**:
+  - Pure-managed OOXML chart extraction (`ChartDataExtractor`) supporting Column, Bar, Line, Area, Pie, and Scatter charts directly from live `XSSFChart` models or `xl/charts/chartN.xml`, resolving live formula cell values and anchors.
+  - Renders crisp vector charts in both SVG (`SvgExportOptions.IncludeCharts = true`) and PDF (`PdfExportOptions.IncludeCharts = true`) with axes, gridlines, titles, legends, and zero native dependencies.
+- **PDF/A-2b Archival, PDF Encryption & Clickable Hyperlinks (`PdfAComplianceWriter`, `PdfEncryption`, `PdfExportOptions`, `NpoiPdfExporter`)**:
+  - **PDF/A-2b (`PdfCompliance.PdfA2b`)**: emits `%PDF-1.7`, ISO 19005-2 XMP metadata (`pdfaid:part=2`, `pdfaid:conformance=B`), embedded sRGB IEC61966-2.1 ICC OutputIntent profile, and trailer `/ID`, while enforcing ISO 19005-2 non-encryption rules.
+  - **PDF Encryption (`UserPassword`, `OwnerPassword`, `AllowPrint`, `AllowCopy`, `AllowModify`)**: pure-managed PDF Standard Security Handler (V=2, R=3, RC4-128) encrypting all content streams, images, fonts, and metadata strings.
+  - **Clickable PDF Hyperlinks (`IncludeHyperlinks = true`)**: converts Excel external URLs/emails (`/S /URI`) and internal sheet links (`/Dest [ pageObj 0 R /Fit ]`) into clickable PDF `/Subtype /Link` annotations.
+- **Excel 365 Threaded Comments (`jx:threadComment`) + GDPR Privacy Scrubber & Sensitivity Labels (`ThreadedCommentCommand`, `DocumentPrivacyScrubber`, `SensitivityLabelOptions`)**:
+  - `jx:threadComment(author="..." text="${...}" replies="Bob: Approved|Carol: Signed" resolved="true|false" lastCell="A1")` injects native OOXML `xl/persons/person.xml` and `xl/threadedComments/threadedCommentN.xml` parts.
+  - `.WithPrivacyScrubber(...)` scrubs PII metadata (`docProps/core.xml`, `app.xml`), custom XML, comments, hidden sheets, and hidden rows/columns.
+  - `.WithSensitivityLabel(...)` writes Microsoft Purview / Azure Information Protection (`MSIP_Label_*`) properties into `docProps/custom.xml`.
+- **Interactive Self-Contained HTML5 Viewer, OpenDocument (`.ods`) Export & CLI Power Tools (`NpoiHtmlExporter`, `NpoiOdsExporter`, `Jxls.Cli`)**:
+  - `HtmlExportOptions.Interactive = true`: zero-CDN self-contained HTML5 spreadsheet viewer with sheet tabs, sticky sortable headers, live search filter, Print, client-side CSV download, and strict XSS escaping.
+  - `NpoiOdsExporter` & `.BuildAndFillToOds(...)`: OASIS OpenDocument 1.2 (`.ods`) exporter with uncompressed first `mimetype` entry, `META-INF/manifest.xml`, formulas, typed numbers/dates/booleans, merged regions, and styles.
+  - `Jxls.Cli`: added `jxls audit <file.xlsx> [--json]`, `jxls scrub <in.xlsx> --out <out.xlsx> [--label Confidential]`, `jxls batch <template.xlsx> --data <array.json> --out <bundle.zip> [--parallel 4]`, plus `--format ods` and `--interactive` in `jxls fill`.
+- **Validator**:
+  - Registered `threadComment` in `JxlsTemplateValidator.BuiltInCommands`.
+
 ## [6.2.0] - 2027-01-02
 
 ### Added

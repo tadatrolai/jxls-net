@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Security;
 using System.Text;
 using NPOI.HSSF.UserModel;
@@ -33,6 +34,9 @@ namespace Jxls.Npoi.Export
 
         /// <summary>Embeds worksheet PNG/JPEG pictures as base64 <c>&lt;image&gt;</c> tags. Defaults to <c>true</c>.</summary>
         public bool EmbedImages { get; set; } = true;
+
+        /// <summary>Renders native Excel charts (<c>jx:chart</c> / <c>XSSFChart</c>) as crisp vector SVG charts. Defaults to <c>true</c>.</summary>
+        public bool IncludeCharts { get; set; } = true;
     }
 
     /// <summary>
@@ -105,6 +109,8 @@ namespace Jxls.Npoi.Export
 
         private static string RenderSheet(IWorkbook workbook, ISheet sheet, SvgExportOptions options)
         {
+            var charts = options.IncludeCharts ? ChartDataExtractor.ExtractCharts(workbook, sheet) : new List<ExtractedChart>();
+
             int firstRow, lastRow, firstCol, lastCol;
             if (!string.IsNullOrWhiteSpace(options.Range))
             {
@@ -127,6 +133,11 @@ namespace Jxls.Npoi.Export
                     {
                         lastCol = row.LastCellNum - 1;
                     }
+                }
+                foreach (var ch in charts)
+                {
+                    if (ch.Row2 - 1 > lastRow) lastRow = ch.Row2 - 1;
+                    if (ch.Col2 - 1 > lastCol) lastCol = ch.Col2 - 1;
                 }
                 if (lastCol < firstCol)
                 {
@@ -322,8 +333,301 @@ namespace Jxls.Npoi.Export
                 AppendEmbeddedImages(sb, xssfSheet, firstRow, lastRow, firstCol, lastCol, colX, rowY);
             }
 
+            if (options.IncludeCharts && charts.Count > 0)
+            {
+                sb.Append("<g class=\"charts\">");
+                foreach (var ch in charts)
+                {
+                    AppendVectorChart(sb, ch, firstRow, lastRow, firstCol, lastCol, colX, rowY, options.DefaultFontFamily);
+                }
+                sb.Append("</g>");
+            }
+
             sb.Append("</svg>");
             return sb.ToString();
+        }
+
+        private static readonly string[] ChartPalette =
+        {
+            "#2563EB", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#06B6D4", "#EC4899", "#64748B"
+        };
+
+        private static void AppendVectorChart(
+            StringBuilder sb,
+            ExtractedChart chart,
+            int firstRow, int lastRow, int firstCol, int lastCol,
+            double[] colX, double[] rowY,
+            string fontFamily)
+        {
+            if (chart.Series.Count == 0) return;
+
+            int c1 = Math.Max(firstCol, Math.Min(lastCol, chart.Col1));
+            int c2 = Math.Max(c1 + 1, Math.Min(lastCol + 1, chart.Col2));
+            int r1 = Math.Max(firstRow, Math.Min(lastRow, chart.Row1));
+            int r2 = Math.Max(r1 + 1, Math.Min(lastRow + 1, chart.Row2));
+
+            double x = colX[c1 - firstCol];
+            double y = rowY[r1 - firstRow];
+            double w = Math.Max(180.0, colX[c2 - firstCol] - x);
+            double h = Math.Max(120.0, rowY[r2 - firstRow] - y);
+
+            string safeFont = SecurityElement.Escape(fontFamily) ?? "sans-serif";
+            sb.AppendFormat(
+                CultureInfo.InvariantCulture,
+                "<g class=\"jxls-chart\" data-chart-type=\"{0}\"><rect x=\"{1:0.##}\" y=\"{2:0.##}\" width=\"{3:0.##}\" height=\"{4:0.##}\" rx=\"4\" fill=\"#FFFFFF\" stroke=\"#CBD5E1\" stroke-width=\"1\"/>",
+                chart.Kind.ToString().ToLowerInvariant(), x, y, w, h);
+
+            double topPad = 14.0;
+            if (!string.IsNullOrWhiteSpace(chart.Title))
+            {
+                sb.AppendFormat(
+                    CultureInfo.InvariantCulture,
+                    "<text x=\"{0:0.##}\" y=\"{1:0.##}\" font-family=\"{2}\" font-size=\"13\" font-weight=\"bold\" fill=\"#0F172A\" text-anchor=\"middle\">{3}</text>",
+                    x + (w / 2.0), y + 20.0, safeFont, SecurityElement.Escape(chart.Title));
+                topPad = 32.0;
+            }
+
+            double bottomPad = chart.HasLegend ? 38.0 : 24.0;
+            double leftPad = chart.Kind == ChartKind.Pie ? 16.0 : 42.0;
+            double rightPad = 16.0;
+            double plotX = x + leftPad;
+            double plotY = y + topPad;
+            double plotW = Math.Max(40.0, w - leftPad - rightPad);
+            double plotH = Math.Max(40.0, h - topPad - bottomPad);
+
+            if (chart.Kind == ChartKind.Pie)
+            {
+                AppendSvgPieChart(sb, chart.Series[0], plotX, plotY, plotW, plotH, safeFont);
+            }
+            else if (chart.Kind == ChartKind.Bar)
+            {
+                AppendSvgHorizontalBarChart(sb, chart, plotX, plotY, plotW, plotH, safeFont);
+            }
+            else
+            {
+                AppendSvgCartesianChart(sb, chart, plotX, plotY, plotW, plotH, safeFont);
+            }
+
+            if (chart.HasLegend)
+            {
+                double legendY = y + h - 10.0;
+                double legendX = x + 16.0;
+                var labels = chart.Kind == ChartKind.Pie
+                    ? chart.Series[0].Categories
+                    : chart.Series.Select(s => s.Name).ToList();
+
+                for (int i = 0; i < labels.Count; i++)
+                {
+                    string color = ChartPalette[i % ChartPalette.Length];
+                    string lbl = string.IsNullOrWhiteSpace(labels[i]) ? $"Item {i + 1}" : labels[i];
+                    if (legendX + 60.0 > x + w - 8.0) break;
+
+                    sb.AppendFormat(
+                        CultureInfo.InvariantCulture,
+                        "<rect x=\"{0:0.##}\" y=\"{1:0.##}\" width=\"8\" height=\"8\" fill=\"{2}\"/><text x=\"{3:0.##}\" y=\"{4:0.##}\" font-family=\"{5}\" font-size=\"9\" fill=\"#475569\">{6}</text>",
+                        legendX, legendY - 7.0, color, legendX + 11.0, legendY, safeFont, SecurityElement.Escape(lbl));
+                    legendX += Math.Max(48.0, (lbl.Length * 5.5) + 22.0);
+                }
+            }
+
+            sb.Append("</g>");
+        }
+
+        private static void AppendSvgPieChart(StringBuilder sb, ExtractedChartSeries series, double px, double py, double pw, double ph, string safeFont)
+        {
+            double total = series.Values.Where(v => v > 0).Sum();
+            if (total <= 0) return;
+
+            double cx = px + (pw / 2.0);
+            double cy = py + (ph / 2.0);
+            double radius = Math.Max(12.0, (Math.Min(pw, ph) / 2.0) - 6.0);
+            double angle = -Math.PI / 2.0;
+
+            for (int i = 0; i < series.Values.Count; i++)
+            {
+                double val = series.Values[i];
+                if (val <= 0) continue;
+                double sweep = (val / total) * Math.PI * 2.0;
+                double endAngle = angle + sweep;
+                string color = ChartPalette[i % ChartPalette.Length];
+
+                if (sweep >= (Math.PI * 2.0) - 1e-4)
+                {
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "<circle cx=\"{0:0.##}\" cy=\"{1:0.##}\" r=\"{2:0.##}\" fill=\"{3}\"/>", cx, cy, radius, color);
+                }
+                else
+                {
+                    double x1 = cx + (radius * Math.Cos(angle));
+                    double y1 = cy + (radius * Math.Sin(angle));
+                    double x2 = cx + (radius * Math.Cos(endAngle));
+                    double y2 = cy + (radius * Math.Sin(endAngle));
+                    int largeArc = sweep > Math.PI ? 1 : 0;
+                    sb.AppendFormat(
+                        CultureInfo.InvariantCulture,
+                        "<path d=\"M {0:0.##} {1:0.##} L {2:0.##} {3:0.##} A {4:0.##} {4:0.##} 0 {5} 1 {6:0.##} {7:0.##} Z\" fill=\"{8}\" stroke=\"#FFFFFF\" stroke-width=\"1\"/>",
+                        cx, cy, x1, y1, radius, largeArc, x2, y2, color);
+                }
+                angle = endAngle;
+            }
+        }
+
+        private static void AppendSvgHorizontalBarChart(StringBuilder sb, ExtractedChart chart, double px, double py, double pw, double ph, string safeFont)
+        {
+            double maxVal = chart.Series.SelectMany(s => s.Values).DefaultIfEmpty(0).Max();
+            if (maxVal <= 0) maxVal = 1.0;
+
+            int catCount = chart.Series.Max(s => s.Values.Count);
+            if (catCount == 0) return;
+
+            // Axes
+            sb.AppendFormat(CultureInfo.InvariantCulture,
+                "<line x1=\"{0:0.##}\" y1=\"{1:0.##}\" x2=\"{0:0.##}\" y2=\"{2:0.##}\" stroke=\"#94A3B8\" stroke-width=\"1\"/>" +
+                "<line x1=\"{0:0.##}\" y1=\"{2:0.##}\" x2=\"{3:0.##}\" y2=\"{2:0.##}\" stroke=\"#94A3B8\" stroke-width=\"1\"/>",
+                px, py, py + ph, px + pw);
+
+            double groupH = ph / catCount;
+            double barH = Math.Max(3.0, (groupH * 0.72) / chart.Series.Count);
+            var cats = chart.Series[0].Categories;
+
+            for (int i = 0; i < catCount; i++)
+            {
+                double gy = py + (i * groupH) + (groupH * 0.14);
+                string catLabel = i < cats.Count ? cats[i] : (i + 1).ToString(CultureInfo.InvariantCulture);
+                sb.AppendFormat(CultureInfo.InvariantCulture,
+                    "<text x=\"{0:0.##}\" y=\"{1:0.##}\" font-family=\"{2}\" font-size=\"8.5\" fill=\"#475569\" text-anchor=\"end\">{3}</text>",
+                    px - 4.0, gy + (groupH * 0.45), safeFont, SecurityElement.Escape(catLabel));
+
+                for (int s = 0; s < chart.Series.Count; s++)
+                {
+                    if (i >= chart.Series[s].Values.Count) continue;
+                    double v = Math.Max(0, chart.Series[s].Values[i]);
+                    double bw = (v / maxVal) * pw;
+                    double by = gy + (s * barH);
+                    sb.AppendFormat(CultureInfo.InvariantCulture,
+                        "<rect x=\"{0:0.##}\" y=\"{1:0.##}\" width=\"{2:0.##}\" height=\"{3:0.##}\" fill=\"{4}\"/>",
+                        px, by, bw, Math.Max(1.0, barH - 1.0), ChartPalette[s % ChartPalette.Length]);
+                }
+            }
+        }
+
+        private static void AppendSvgCartesianChart(StringBuilder sb, ExtractedChart chart, double px, double py, double pw, double ph, string safeFont)
+        {
+            double minVal = Math.Min(0.0, chart.Series.SelectMany(s => s.Values).DefaultIfEmpty(0).Min());
+            double maxVal = Math.Max(0.0, chart.Series.SelectMany(s => s.Values).DefaultIfEmpty(1).Max());
+            double span = maxVal - minVal;
+            if (span < 1e-9) span = 1.0;
+
+            // Horizontal gridlines + Y labels (4 ticks)
+            for (int t = 0; t <= 4; t++)
+            {
+                double frac = t / 4.0;
+                double gy = py + ph - (frac * ph);
+                double tickVal = minVal + (frac * span);
+                sb.AppendFormat(CultureInfo.InvariantCulture,
+                    "<line x1=\"{0:0.##}\" y1=\"{1:0.##}\" x2=\"{2:0.##}\" y2=\"{1:0.##}\" stroke=\"#E2E8F0\" stroke-width=\"0.75\"/>" +
+                    "<text x=\"{3:0.##}\" y=\"{4:0.##}\" font-family=\"{5}\" font-size=\"8\" fill=\"#64748B\" text-anchor=\"end\">{6:0.##}</text>",
+                    px, gy, px + pw, px - 4.0, gy + 3.0, safeFont, tickVal);
+            }
+
+            // Axes
+            sb.AppendFormat(CultureInfo.InvariantCulture,
+                "<line x1=\"{0:0.##}\" y1=\"{1:0.##}\" x2=\"{0:0.##}\" y2=\"{2:0.##}\" stroke=\"#94A3B8\" stroke-width=\"1\"/>" +
+                "<line x1=\"{0:0.##}\" y1=\"{2:0.##}\" x2=\"{3:0.##}\" y2=\"{2:0.##}\" stroke=\"#94A3B8\" stroke-width=\"1\"/>",
+                px, py, py + ph, px + pw);
+
+            int catCount = chart.Series.Max(s => s.Values.Count);
+            if (catCount == 0) return;
+
+            double zeroY = py + ph - ((0.0 - minVal) / span * ph);
+            var cats = chart.Series[0].Categories;
+
+            if (chart.Kind == ChartKind.Column)
+            {
+                double groupW = pw / catCount;
+                double barW = Math.Max(3.0, (groupW * 0.72) / chart.Series.Count);
+                for (int i = 0; i < catCount; i++)
+                {
+                    double gx = px + (i * groupW) + (groupW * 0.14);
+                    string catLabel = i < cats.Count ? cats[i] : (i + 1).ToString(CultureInfo.InvariantCulture);
+                    sb.AppendFormat(CultureInfo.InvariantCulture,
+                        "<text x=\"{0:0.##}\" y=\"{1:0.##}\" font-family=\"{2}\" font-size=\"8\" fill=\"#475569\" text-anchor=\"middle\">{3}</text>",
+                        px + ((i + 0.5) * groupW), py + ph + 11.0, safeFont, SecurityElement.Escape(catLabel));
+
+                    for (int s = 0; s < chart.Series.Count; s++)
+                    {
+                        if (i >= chart.Series[s].Values.Count) continue;
+                        double v = chart.Series[s].Values[i];
+                        double vy = py + ph - ((v - minVal) / span * ph);
+                        double top = Math.Min(zeroY, vy);
+                        double bh = Math.Max(1.0, Math.Abs(zeroY - vy));
+                        sb.AppendFormat(CultureInfo.InvariantCulture,
+                            "<rect x=\"{0:0.##}\" y=\"{1:0.##}\" width=\"{2:0.##}\" height=\"{3:0.##}\" fill=\"{4}\"/>",
+                            gx + (s * barW), top, Math.Max(1.5, barW - 1.0), bh, ChartPalette[s % ChartPalette.Length]);
+                    }
+                }
+            }
+            else if (chart.Kind == ChartKind.Scatter)
+            {
+                double minX = chart.Series.SelectMany(s => s.XValues).DefaultIfEmpty(0).Min();
+                double maxX = chart.Series.SelectMany(s => s.XValues).DefaultIfEmpty(1).Max();
+                double spanX = maxX - minX;
+                if (spanX < 1e-9) spanX = 1.0;
+
+                for (int s = 0; s < chart.Series.Count; s++)
+                {
+                    string color = ChartPalette[s % ChartPalette.Length];
+                    var ser = chart.Series[s];
+                    int count = Math.Min(ser.XValues.Count, ser.Values.Count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        double cx = px + ((ser.XValues[i] - minX) / spanX * pw);
+                        double cy = py + ph - ((ser.Values[i] - minVal) / span * ph);
+                        sb.AppendFormat(CultureInfo.InvariantCulture,
+                            "<circle cx=\"{0:0.##}\" cy=\"{1:0.##}\" r=\"3\" fill=\"{2}\"/>",
+                            cx, cy, color);
+                    }
+                }
+            }
+            else
+            {
+                // Line or Area
+                for (int i = 0; i < catCount; i++)
+                {
+                    double cx = catCount == 1 ? px + (pw / 2.0) : px + (pw * i / (catCount - 1));
+                    string catLabel = i < cats.Count ? cats[i] : (i + 1).ToString(CultureInfo.InvariantCulture);
+                    sb.AppendFormat(CultureInfo.InvariantCulture,
+                        "<text x=\"{0:0.##}\" y=\"{1:0.##}\" font-family=\"{2}\" font-size=\"8\" fill=\"#475569\" text-anchor=\"middle\">{3}</text>",
+                        cx, py + ph + 11.0, safeFont, SecurityElement.Escape(catLabel));
+                }
+
+                for (int s = 0; s < chart.Series.Count; s++)
+                {
+                    var ser = chart.Series[s];
+                    if (ser.Values.Count == 0) continue;
+                    string color = ChartPalette[s % ChartPalette.Length];
+                    var pts = new StringBuilder();
+                    for (int i = 0; i < ser.Values.Count; i++)
+                    {
+                        double cx = catCount == 1 ? px + (pw / 2.0) : px + (pw * i / (catCount - 1));
+                        double cy = py + ph - ((ser.Values[i] - minVal) / span * ph);
+                        if (i > 0) pts.Append(' ');
+                        pts.AppendFormat(CultureInfo.InvariantCulture, "{0:0.##},{1:0.##}", cx, cy);
+                    }
+
+                    if (chart.Kind == ChartKind.Area && ser.Values.Count >= 2)
+                    {
+                        double firstX = px;
+                        double lastX = px + (pw * (ser.Values.Count - 1) / Math.Max(1, catCount - 1));
+                        sb.AppendFormat(CultureInfo.InvariantCulture,
+                            "<polygon points=\"{0:0.##},{1:0.##} {2} {3:0.##},{1:0.##}\" fill=\"{4}\" fill-opacity=\"0.28\"/>",
+                            firstX, zeroY, pts, lastX, color);
+                    }
+
+                    sb.AppendFormat(CultureInfo.InvariantCulture,
+                        "<polyline points=\"{0}\" fill=\"none\" stroke=\"{1}\" stroke-width=\"2\"/>",
+                        pts, color);
+                }
+            }
         }
 
         private static void AppendEmbeddedImages(

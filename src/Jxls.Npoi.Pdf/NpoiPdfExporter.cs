@@ -61,6 +61,12 @@ namespace Jxls.Npoi.Pdf
 
             options ??= new PdfExportOptions();
 
+            bool hasPassword = !string.IsNullOrEmpty(options.UserPassword) || !string.IsNullOrEmpty(options.OwnerPassword);
+            if (options.Compliance == PdfCompliance.PdfA2b && hasPassword)
+            {
+                throw new InvalidOperationException("PDF/A-2b (ISO 19005-2) prohibits document encryption. Disable UserPassword/OwnerPassword or use PdfCompliance.Standard.");
+            }
+
             if (options.EvaluateFormulas)
             {
                 try
@@ -76,7 +82,20 @@ namespace Jxls.Npoi.Pdf
             var formatter = new DataFormatter(CultureInfo.InvariantCulture);
             bool explicitCustomFont = !string.IsNullOrWhiteSpace(options.FontFilePath) || options.FontStream != null;
             TrueTypeFontData? unicodeFont = ResolveUnicodeFont(options);
-            var writer = new PdfDocumentWriter(options.CompressStreams, unicodeFont, forceUnicodeForAscii: explicitCustomFont);
+            var writer = new PdfDocumentWriter(options.CompressStreams, unicodeFont, forceUnicodeForAscii: explicitCustomFont)
+            {
+                Compliance = options.Compliance
+            };
+            if (hasPassword)
+            {
+                writer.Encryption = new PdfEncryption(
+                    options.UserPassword,
+                    options.OwnerPassword,
+                    options.AllowPrint,
+                    options.AllowCopy,
+                    options.AllowModify,
+                    Guid.NewGuid().ToByteArray());
+            }
             PopulateMetadata(workbook, writer, options);
 
             var targetSheets = ResolveTargetSheets(workbook, options);
@@ -85,9 +104,13 @@ namespace Jxls.Npoi.Pdf
             {
                 int before = writer.PageCount;
                 RenderSheet(workbook, sheet, formatter, writer, options);
-                if (options.IncludeBookmarks && writer.PageCount > before)
+                if (writer.PageCount > before)
                 {
-                    writer.AddBookmark(sheet.SheetName, before);
+                    writer.RegisterSheetStartPage(sheet.SheetName, before);
+                    if (options.IncludeBookmarks)
+                    {
+                        writer.AddBookmark(sheet.SheetName, before);
+                    }
                 }
                 for (int p = before; p < writer.PageCount; p++)
                 {
@@ -459,6 +482,31 @@ namespace Jxls.Npoi.Pdf
                             float baselineY = yTop + ((cellH + (fontSize * 0.72f)) / 2f);
                             page.DrawText(text, textX, baselineY, isBold, isItalic, fontSize, fr, fg, fb, cellX, yTop, cellW, cellH);
                         }
+
+                        // 4. Clickable PDF Hyperlink annotation
+                        if (options.IncludeHyperlinks && cell.Hyperlink != null && !string.IsNullOrWhiteSpace(cell.Hyperlink.Address))
+                        {
+                            var hl = cell.Hyperlink;
+                            string addr = hl.Address.Trim();
+                            if (hl.Type == HyperlinkType.Url)
+                            {
+                                page.AddExternalLink(cellX, yTop, cellW, cellH, addr);
+                            }
+                            else if (hl.Type == HyperlinkType.Email)
+                            {
+                                string mailUri = addr.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? addr : "mailto:" + addr;
+                                page.AddExternalLink(cellX, yTop, cellW, cellH, mailUri);
+                            }
+                            else if (hl.Type == HyperlinkType.Document)
+                            {
+                                int bang = addr.IndexOf('!');
+                                string targetSheet = bang > 0 ? addr.Substring(0, bang).Trim().Trim('\'') : addr.Trim('\'');
+                                if (!string.IsNullOrWhiteSpace(targetSheet))
+                                {
+                                    page.AddInternalLink(cellX, yTop, cellW, cellH, targetSheet);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -507,6 +555,13 @@ namespace Jxls.Npoi.Pdf
             if (options.IncludeSparklines)
             {
                 RenderSheetSparklines(workbook, sheet, colX, colWidths, maxCol, rowPlacements);
+            }
+
+            if (options.IncludeCharts)
+            {
+                PdfChartRenderer.RenderSheetCharts(
+                    workbook, sheet, colX, maxCol, rowPlacements, lastRow,
+                    currentPage, options.MarginLeftPt, printableW, cursorY + 8f);
             }
         }
 

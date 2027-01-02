@@ -20,6 +20,7 @@ namespace Jxls.Npoi.Pdf.Internal
     {
         private readonly List<PdfPage> _pages = new();
         private readonly List<(string Title, int PageIndex)> _bookmarks = new();
+        private readonly Dictionary<string, int> _sheetStartPages = new(StringComparer.OrdinalIgnoreCase);
         private readonly bool _compressStreams;
         private readonly List<(string Key, PdfImageData Image)> _images = new();
         private readonly Dictionary<ushort, int> _usedUnicodeGlyphs = new();
@@ -30,6 +31,8 @@ namespace Jxls.Npoi.Pdf.Internal
         public string? Author { get; set; }
         public string? Subject { get; set; }
         public string? Keywords { get; set; }
+        public PdfCompliance Compliance { get; set; } = PdfCompliance.Standard;
+        public PdfEncryption? Encryption { get; set; }
 
         public PdfDocumentWriter(bool compressStreams, TrueTypeFontData? unicodeFont = null, bool forceUnicodeForAscii = false)
         {
@@ -49,6 +52,14 @@ namespace Jxls.Npoi.Pdf.Internal
                 return;
             }
             _bookmarks.Add((title.Trim(), pageIndex));
+        }
+
+        public void RegisterSheetStartPage(string sheetName, int pageIndex)
+        {
+            if (!string.IsNullOrWhiteSpace(sheetName) && pageIndex >= 0 && !_sheetStartPages.ContainsKey(sheetName))
+            {
+                _sheetStartPages[sheetName] = pageIndex;
+            }
         }
 
         public PdfPage AddPage(float widthPt, float heightPt)
@@ -112,12 +123,17 @@ namespace Jxls.Npoi.Pdf.Internal
                 imageObjIds.Add((img.Key, imgId, smaskId, img.Image));
             }
 
-            var pageObjIds = new List<(int PageId, int ContentId)>(_pages.Count);
+            var pageObjIds = new List<(int PageId, int ContentId, List<int> AnnotIds)>(_pages.Count);
             for (int i = 0; i < _pages.Count; i++)
             {
                 int pageId = nextObjId++;
                 int contentId = nextObjId++;
-                pageObjIds.Add((pageId, contentId));
+                var annotIds = new List<int>(_pages[i].Links.Count);
+                for (int a = 0; a < _pages[i].Links.Count; a++)
+                {
+                    annotIds.Add(nextObjId++);
+                }
+                pageObjIds.Add((pageId, contentId, annotIds));
             }
 
             // Optional Outlines (Bookmarks)
@@ -141,11 +157,34 @@ namespace Jxls.Npoi.Pdf.Internal
                 }
             }
 
+            // Optional PDF/A-2b Metadata & sRGB OutputIntent ICC profile
+            bool isPdfA = Compliance == PdfCompliance.PdfA2b;
+            int xmpObjId = 0;
+            int iccObjId = 0;
+            if (isPdfA)
+            {
+                xmpObjId = nextObjId++;
+                iccObjId = nextObjId++;
+            }
+
+            // Optional Encryption dictionary
+            int encryptObjId = Encryption != null ? nextObjId++ : 0;
+
             // Document Info dictionary (always emitted for Producer + optional Title/Author/Subject/Keywords)
             int infoObjId = nextObjId++;
 
             int totalObjects = nextObjId - 1;
             var offsets = new long[totalObjects + 1];
+            byte[] fileId = Encryption?.FileId ?? Guid.NewGuid().ToByteArray();
+
+            byte[] MaybeEncryptStream(int objId, byte[] raw)
+                => Encryption != null ? Encryption.EncryptBytes(objId, 0, raw) : raw;
+
+            string EncodeMeta(int objId, string text)
+                => Encryption != null ? Encryption.EncryptMetaStringToHex(objId, 0, text) : EncodePdfMetaString(text);
+
+            string EncodeAsciiStr(int objId, string text)
+                => Encryption != null ? Encryption.EncryptAsciiToHex(objId, 0, text) : $"({EscapeAsciiString(text)})";
 
             using var buffer = new MemoryStream();
 
@@ -161,13 +200,16 @@ namespace Jxls.Npoi.Pdf.Internal
             }
 
             // Header + binary marker
-            WriteAscii("%PDF-1.4\n");
+            WriteAscii(isPdfA ? "%PDF-1.7\n" : "%PDF-1.4\n");
             WriteBytes(new byte[] { (byte)'%', 0xE2, 0xE3, 0xCF, 0xD3, (byte)'\n' });
 
             // 1: Catalog
             offsets[1] = buffer.Position;
             string outlinesRef = outlinesRootId > 0 ? $" /Outlines {outlinesRootId} 0 R /PageMode /UseOutlines" : string.Empty;
-            WriteAscii($"1 0 obj\n<< /Type /Catalog /Pages 2 0 R{outlinesRef} >>\nendobj\n");
+            string pdfARef = isPdfA
+                ? $" /Metadata {xmpObjId} 0 R /OutputIntents [ << /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) /RegistryName (http://www.color.org) /Info (sRGB IEC61966-2.1) /DestOutputProfile {iccObjId} 0 R >> ]"
+                : string.Empty;
+            WriteAscii($"1 0 obj\n<< /Type /Catalog /Pages 2 0 R{outlinesRef}{pdfARef} >>\nendobj\n");
 
             // 2: Pages
             offsets[2] = buffer.Position;
@@ -231,7 +273,7 @@ namespace Jxls.Npoi.Pdf.Internal
                     $"/CapHeight {_unicodeFont.CapHeight} /StemV 80 /FontFile2 {uniFileId} 0 R >>\nendobj\n");
 
                 // FontFile2 (compressed TTF stream)
-                byte[] compressedFont = ZlibCompress(_unicodeFont.RawBytes);
+                byte[] compressedFont = MaybeEncryptStream(uniFileId, ZlibCompress(_unicodeFont.RawBytes));
                 offsets[uniFileId] = buffer.Position;
                 WriteAscii(
                     $"{uniFileId} 0 obj\n" +
@@ -241,7 +283,7 @@ namespace Jxls.Npoi.Pdf.Internal
 
                 // ToUnicode CMap
                 byte[] cmapBytes = Encoding.ASCII.GetBytes(BuildToUnicodeCMap(sortedGids));
-                byte[] cmapStream = _compressStreams ? ZlibCompress(cmapBytes) : cmapBytes;
+                byte[] cmapStream = MaybeEncryptStream(uniCmapId, _compressStreams ? ZlibCompress(cmapBytes) : cmapBytes);
                 offsets[uniCmapId] = buffer.Position;
                 if (_compressStreams)
                 {
@@ -260,25 +302,27 @@ namespace Jxls.Npoi.Pdf.Internal
             {
                 var img = imgEntry.Image;
                 string smaskRef = imgEntry.SmaskObjId > 0 ? $" /SMask {imgEntry.SmaskObjId} 0 R" : string.Empty;
+                byte[] imgStream = MaybeEncryptStream(imgEntry.ImgObjId, img.StreamBytes);
 
                 offsets[imgEntry.ImgObjId] = buffer.Position;
                 WriteAscii(
                     $"{imgEntry.ImgObjId} 0 obj\n" +
                     $"<< /Type /XObject /Subtype /Image /Width {img.Width} /Height {img.Height} " +
                     $"/ColorSpace {img.ColorSpace} /BitsPerComponent 8 /Filter {img.Filter}{smaskRef} " +
-                    $"/Length {img.StreamBytes.Length} >>\nstream\n");
-                WriteBytes(img.StreamBytes);
+                    $"/Length {imgStream.Length} >>\nstream\n");
+                WriteBytes(imgStream);
                 WriteAscii("\nendstream\nendobj\n");
 
                 if (imgEntry.SmaskObjId > 0 && img.AlphaMaskCompressedBytes != null)
                 {
+                    byte[] smaskStream = MaybeEncryptStream(imgEntry.SmaskObjId, img.AlphaMaskCompressedBytes);
                     offsets[imgEntry.SmaskObjId] = buffer.Position;
                     WriteAscii(
                         $"{imgEntry.SmaskObjId} 0 obj\n" +
                         $"<< /Type /XObject /Subtype /Image /Width {img.Width} /Height {img.Height} " +
                         $"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode " +
-                        $"/Length {img.AlphaMaskCompressedBytes.Length} >>\nstream\n");
-                    WriteBytes(img.AlphaMaskCompressedBytes);
+                        $"/Length {smaskStream.Length} >>\nstream\n");
+                    WriteBytes(smaskStream);
                     WriteAscii("\nendstream\nendobj\n");
                 }
             }
@@ -300,12 +344,25 @@ namespace Jxls.Npoi.Pdf.Internal
             }
             string xobjRes = xobjResSb.ToString();
 
-            // Pages & Content streams
+            // Pages, Content streams & Link Annotations
             for (int i = 0; i < _pages.Count; i++)
             {
                 var page = _pages[i];
                 int pageObjId = pageObjIds[i].PageId;
                 int contentObjId = pageObjIds[i].ContentId;
+                var annotIds = pageObjIds[i].AnnotIds;
+
+                string annotsRef = string.Empty;
+                if (annotIds.Count > 0)
+                {
+                    var aSb = new StringBuilder(" /Annots [ ");
+                    for (int a = 0; a < annotIds.Count; a++)
+                    {
+                        aSb.Append(annotIds[a]).Append(" 0 R ");
+                    }
+                    aSb.Append(']');
+                    annotsRef = aSb.ToString();
+                }
 
                 offsets[pageObjId] = buffer.Position;
                 WriteAscii(
@@ -313,10 +370,10 @@ namespace Jxls.Npoi.Pdf.Internal
                     $"<< /Type /Page /Parent 2 0 R " +
                     $"/MediaBox [ 0 0 {Fmt(page.WidthPt)} {Fmt(page.HeightPt)} ] " +
                     $"/Resources << /Font << {fontRes} >>{xobjRes} >> " +
-                    $"/Contents {contentObjId} 0 R >>\nendobj\n");
+                    $"/Contents {contentObjId} 0 R{annotsRef} >>\nendobj\n");
 
                 byte[] rawContent = Encoding.ASCII.GetBytes(page.GetContentStream());
-                byte[] streamBytes = _compressStreams ? ZlibCompress(rawContent) : rawContent;
+                byte[] streamBytes = MaybeEncryptStream(contentObjId, _compressStreams ? ZlibCompress(rawContent) : rawContent);
 
                 offsets[contentObjId] = buffer.Position;
                 if (_compressStreams)
@@ -329,6 +386,41 @@ namespace Jxls.Npoi.Pdf.Internal
                 }
                 WriteBytes(streamBytes);
                 WriteAscii("\nendstream\nendobj\n");
+
+                for (int a = 0; a < annotIds.Count; a++)
+                {
+                    int annotObjId = annotIds[a];
+                    var link = page.Links[a];
+                    float y1 = page.HeightPt - link.YTop - link.Height;
+                    float y2 = page.HeightPt - link.YTop;
+                    string rect = $"[ {Fmt(link.X)} {Fmt(y1)} {Fmt(link.X + link.Width)} {Fmt(y2)} ]";
+
+                    offsets[annotObjId] = buffer.Position;
+                    if (!string.IsNullOrEmpty(link.Uri))
+                    {
+                        string uriVal = EncodeAsciiStr(annotObjId, link.Uri!);
+                        WriteAscii(
+                            $"{annotObjId} 0 obj\n" +
+                            $"<< /Type /Annot /Subtype /Link /Rect {rect} /Border [ 0 0 0 ] " +
+                            $"/A << /Type /Action /S /URI /URI {uriVal} >> >>\nendobj\n");
+                    }
+                    else if (!string.IsNullOrEmpty(link.TargetSheetName) &&
+                             _sheetStartPages.TryGetValue(link.TargetSheetName!, out int targetPageIdx) &&
+                             targetPageIdx >= 0 && targetPageIdx < pageObjIds.Count)
+                    {
+                        int targetPageObjId = pageObjIds[targetPageIdx].PageId;
+                        WriteAscii(
+                            $"{annotObjId} 0 obj\n" +
+                            $"<< /Type /Annot /Subtype /Link /Rect {rect} /Border [ 0 0 0 ] " +
+                            $"/Dest [ {targetPageObjId} 0 R /Fit ] >>\nendobj\n");
+                    }
+                    else
+                    {
+                        WriteAscii(
+                            $"{annotObjId} 0 obj\n" +
+                            $"<< /Type /Annot /Subtype /Link /Rect {rect} /Border [ 0 0 0 ] >>\nendobj\n");
+                    }
+                }
             }
 
             // Optional Outlines (PDF Bookmarks)
@@ -345,7 +437,7 @@ namespace Jxls.Npoi.Pdf.Internal
                     var bm = validBookmarks[i];
                     string prevRef = i > 0 ? $" /Prev {outlineItemIds[i - 1]} 0 R" : string.Empty;
                     string nextRef = i + 1 < validBookmarks.Count ? $" /Next {outlineItemIds[i + 1]} 0 R" : string.Empty;
-                    string encodedTitle = EncodePdfMetaString(bm.Title);
+                    string encodedTitle = EncodeMeta(itemId, bm.Title);
 
                     offsets[itemId] = buffer.Position;
                     WriteAscii(
@@ -354,15 +446,39 @@ namespace Jxls.Npoi.Pdf.Internal
                 }
             }
 
+            // Optional PDF/A-2b XMP Metadata & sRGB ICC OutputIntent Profile
+            if (isPdfA)
+            {
+                byte[] xmpBytes = PdfAComplianceWriter.BuildXmpMetadata(Title, Author, Subject, Keywords);
+                offsets[xmpObjId] = buffer.Position;
+                WriteAscii($"{xmpObjId} 0 obj\n<< /Type /Metadata /Subtype /XML /Length {xmpBytes.Length} >>\nstream\n");
+                WriteBytes(xmpBytes);
+                WriteAscii("\nendstream\nendobj\n");
+
+                byte[] iccRaw = PdfAComplianceWriter.BuildMinimalSrgbIccProfile();
+                byte[] iccCompressed = ZlibCompress(iccRaw);
+                offsets[iccObjId] = buffer.Position;
+                WriteAscii($"{iccObjId} 0 obj\n<< /N 3 /Length {iccCompressed.Length} /Filter /FlateDecode >>\nstream\n");
+                WriteBytes(iccCompressed);
+                WriteAscii("\nendstream\nendobj\n");
+            }
+
+            // Optional Encrypt dictionary (never encrypted itself per PDF spec)
+            if (encryptObjId > 0 && Encryption != null)
+            {
+                offsets[encryptObjId] = buffer.Position;
+                WriteAscii($"{encryptObjId} 0 obj\n{Encryption.BuildEncryptDictionary()}\nendobj\n");
+            }
+
             // Info Dictionary
             offsets[infoObjId] = buffer.Position;
             var infoSb = new StringBuilder();
-            infoSb.Append($"{infoObjId} 0 obj\n<< /Producer (Jxls.Npoi.Pdf)");
-            infoSb.Append($" /CreationDate (D:{DateTime.UtcNow:yyyyMMddHHmmss}Z)");
-            if (!string.IsNullOrWhiteSpace(Title)) infoSb.Append($" /Title {EncodePdfMetaString(Title!)}");
-            if (!string.IsNullOrWhiteSpace(Author)) infoSb.Append($" /Author {EncodePdfMetaString(Author!)}");
-            if (!string.IsNullOrWhiteSpace(Subject)) infoSb.Append($" /Subject {EncodePdfMetaString(Subject!)}");
-            if (!string.IsNullOrWhiteSpace(Keywords)) infoSb.Append($" /Keywords {EncodePdfMetaString(Keywords!)}");
+            infoSb.Append($"{infoObjId} 0 obj\n<< /Producer {EncodeMeta(infoObjId, "Jxls.Npoi.Pdf")}");
+            infoSb.Append($" /CreationDate {EncodeAsciiStr(infoObjId, $"D:{DateTime.UtcNow:yyyyMMddHHmmss}Z")}");
+            if (!string.IsNullOrWhiteSpace(Title)) infoSb.Append($" /Title {EncodeMeta(infoObjId, Title!)}");
+            if (!string.IsNullOrWhiteSpace(Author)) infoSb.Append($" /Author {EncodeMeta(infoObjId, Author!)}");
+            if (!string.IsNullOrWhiteSpace(Subject)) infoSb.Append($" /Subject {EncodeMeta(infoObjId, Subject!)}");
+            if (!string.IsNullOrWhiteSpace(Keywords)) infoSb.Append($" /Keywords {EncodeMeta(infoObjId, Keywords!)}");
             infoSb.Append(" >>\nendobj\n");
             WriteAscii(infoSb.ToString());
 
@@ -376,8 +492,10 @@ namespace Jxls.Npoi.Pdf.Internal
             }
 
             // Trailer
+            string idHex = PdfEncryption.ToHexString(fileId);
+            string encryptRef = encryptObjId > 0 ? $" /Encrypt {encryptObjId} 0 R" : string.Empty;
             WriteAscii(
-                $"trailer\n<< /Size {totalObjects + 1} /Root 1 0 R /Info {infoObjId} 0 R >>\n" +
+                $"trailer\n<< /Size {totalObjects + 1} /Root 1 0 R /Info {infoObjId} 0 R{encryptRef} /ID [ {idHex} {idHex} ] >>\n" +
                 $"startxref\n{xrefPos}\n%%EOF\n");
 
             buffer.Position = 0;
@@ -459,6 +577,17 @@ namespace Jxls.Npoi.Pdf.Internal
 
         internal static string Fmt(float v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
+        private static string EscapeAsciiString(string text)
+        {
+            var sb = new StringBuilder(text.Length);
+            foreach (char c in text)
+            {
+                if (c == '\\' || c == '(' || c == ')') sb.Append('\\');
+                sb.Append(c <= 0x7E && c >= 0x20 ? c : '?');
+            }
+            return sb.ToString();
+        }
+
         private static string EncodePdfMetaString(string text)
         {
             bool isAscii = true;
@@ -497,12 +626,23 @@ namespace Jxls.Npoi.Pdf.Internal
         }
     }
 
+    internal sealed class PdfLinkAnnotation
+    {
+        public float X { get; set; }
+        public float YTop { get; set; }
+        public float Width { get; set; }
+        public float Height { get; set; }
+        public string? Uri { get; set; }
+        public string? TargetSheetName { get; set; }
+    }
+
     internal sealed class PdfPage
     {
         private readonly StringBuilder _sb = new(4096);
         private readonly TrueTypeFontData? _unicodeFont;
         private readonly bool _forceUnicodeForAscii;
         private readonly Action<ushort, int>? _registerGlyph;
+        public List<PdfLinkAnnotation> Links { get; } = new();
 
         public float WidthPt { get; }
         public float HeightPt { get; }
@@ -571,6 +711,41 @@ namespace Jxls.Npoi.Pdf.Internal
             }
 
             _sb.Append("S Q\n");
+        }
+
+        public void FillPolygon(IReadOnlyList<(float X, float YTop)> points, float r, float g, float b)
+        {
+            if (points == null || points.Count < 3)
+            {
+                return;
+            }
+
+            _sb.Append("q ")
+               .Append(PdfDocumentWriter.Fmt(r)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(g)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(b)).Append(" rg ")
+               .Append(PdfDocumentWriter.Fmt(points[0].X)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(HeightPt - points[0].YTop)).Append(" m ");
+
+            for (int i = 1; i < points.Count; i++)
+            {
+                _sb.Append(PdfDocumentWriter.Fmt(points[i].X)).Append(' ')
+                   .Append(PdfDocumentWriter.Fmt(HeightPt - points[i].YTop)).Append(" l ");
+            }
+
+            _sb.Append("h f Q\n");
+        }
+
+        public void AddExternalLink(float x, float yTop, float width, float height, string uri)
+        {
+            if (string.IsNullOrWhiteSpace(uri) || width <= 0f || height <= 0f) return;
+            Links.Add(new PdfLinkAnnotation { X = x, YTop = yTop, Width = width, Height = height, Uri = uri.Trim() });
+        }
+
+        public void AddInternalLink(float x, float yTop, float width, float height, string targetSheetName)
+        {
+            if (string.IsNullOrWhiteSpace(targetSheetName) || width <= 0f || height <= 0f) return;
+            Links.Add(new PdfLinkAnnotation { X = x, YTop = yTop, Width = width, Height = height, TargetSheetName = targetSheetName.Trim() });
         }
 
         public void DrawImage(string imageKey, float x, float yTop, float w, float h)

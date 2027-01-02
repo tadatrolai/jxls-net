@@ -38,6 +38,8 @@ namespace Jxls.Transform.Npoi
         public bool UseAgileEncryption { get; set; } = true;
         public X509Certificate2? SigningCertificate { get; set; }
         public WorkbookThemeOptions? ThemeOptions { get; set; }
+        public PrivacyScrubOptions? PrivacyScrubOptions { get; set; }
+        public SensitivityLabelOptions? SensitivityLabel { get; set; }
 
         public override bool IsForwardOnly => IsStreaming;
         protected bool IsStreaming => _isSxsff;
@@ -429,7 +431,8 @@ namespace Jxls.Transform.Npoi
             {
                 Workbook.ForceFormulaRecalculation = true;
             }
-            if (ThemeOptions != null || SigningCertificate != null)
+            bool hasThreadedComments = Command.Npoi.ThreadedCommentCommand.HasPendingComments(Workbook);
+            if (ThemeOptions != null || hasThreadedComments || PrivacyScrubOptions != null || SensitivityLabel != null || SigningCertificate != null)
             {
                 using var stage1Buffer = new MemoryStream();
                 Workbook.Write(stage1Buffer, leaveOpen: true);
@@ -437,6 +440,8 @@ namespace Jxls.Transform.Npoi
 
                 Stream current = stage1Buffer;
                 MemoryStream? themeBuffer = null;
+                MemoryStream? tcBuffer = null;
+                MemoryStream? scrubBuffer = null;
                 MemoryStream? signedBuffer = null;
                 try
                 {
@@ -446,6 +451,27 @@ namespace Jxls.Transform.Npoi
                         WorkbookThemeHelper.ApplyTheme(current, themeBuffer, ThemeOptions);
                         themeBuffer.Position = 0;
                         current = themeBuffer;
+                    }
+
+                    if (hasThreadedComments)
+                    {
+                        var pendingComments = Command.Npoi.ThreadedCommentCommand.TakePendingComments(Workbook);
+                        if (pendingComments.Count > 0)
+                        {
+                            tcBuffer = new MemoryStream();
+                            Command.Npoi.ThreadedCommentInjector.Inject(current, tcBuffer, pendingComments);
+                            tcBuffer.Position = 0;
+                            current = tcBuffer;
+                        }
+                    }
+
+                    if (PrivacyScrubOptions != null || SensitivityLabel != null)
+                    {
+                        scrubBuffer = new MemoryStream();
+                        var effectiveScrub = PrivacyScrubOptions ?? new PrivacyScrubOptions { ScrubMetadata = false, RemoveCustomXml = false };
+                        DocumentPrivacyScrubber.Scrub(current, scrubBuffer, effectiveScrub, SensitivityLabel);
+                        scrubBuffer.Position = 0;
+                        current = scrubBuffer;
                     }
 
                     if (SigningCertificate != null)
@@ -474,6 +500,8 @@ namespace Jxls.Transform.Npoi
                 finally
                 {
                     themeBuffer?.Dispose();
+                    tcBuffer?.Dispose();
+                    scrubBuffer?.Dispose();
                     signedBuffer?.Dispose();
                 }
             }

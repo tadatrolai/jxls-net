@@ -21,6 +21,17 @@ namespace Jxls.Npoi.Pdf
     }
 
     /// <summary>
+    /// PDF conformance level emitted by <see cref="NpoiPdfExporter"/>.
+    /// </summary>
+    public enum PdfCompliance
+    {
+        /// <summary>Standard PDF 1.4 output.</summary>
+        Standard,
+        /// <summary>ISO 19005-2 archival PDF/A-2b with XMP metadata, sRGB OutputIntent ICC profile, and File ID.</summary>
+        PdfA2b
+    }
+
+    /// <summary>
     /// Configuration options for exporting NPOI Excel workbooks to PDF via <see cref="NpoiPdfExporter"/>.
     /// </summary>
     public sealed class PdfExportOptions
@@ -151,6 +162,38 @@ namespace Jxls.Npoi.Pdf
         /// workbook CoreProperties (<c>Keywords</c>) if available.
         /// </summary>
         public string? Keywords { get; set; }
+
+        /// <summary>
+        /// PDF compliance profile (<see cref="PdfCompliance.Standard"/> or <see cref="PdfCompliance.PdfA2b"/>).
+        /// Defaults to <see cref="PdfCompliance.Standard"/>.
+        /// </summary>
+        public PdfCompliance Compliance { get; set; } = PdfCompliance.Standard;
+
+        /// <summary>
+        /// Optional user (open) password to encrypt the PDF using RC4-128 (Standard Security Handler V=2, R=3).
+        /// Cannot be combined with <see cref="PdfCompliance.PdfA2b"/>.
+        /// </summary>
+        public string? UserPassword { get; set; }
+
+        /// <summary>
+        /// Optional owner (permissions) password for PDF encryption. Defaults to <see cref="UserPassword"/> if omitted.
+        /// </summary>
+        public string? OwnerPassword { get; set; }
+
+        /// <summary>Allows printing when PDF encryption is enabled. Defaults to <c>true</c>.</summary>
+        public bool AllowPrint { get; set; } = true;
+
+        /// <summary>Allows text/graphics copying when PDF encryption is enabled. Defaults to <c>true</c>.</summary>
+        public bool AllowCopy { get; set; } = true;
+
+        /// <summary>Allows document modification when PDF encryption is enabled. Defaults to <c>true</c>.</summary>
+        public bool AllowModify { get; set; } = true;
+
+        /// <summary>Renders native Excel charts (<c>jx:chart</c> / <c>XSSFChart</c>) as crisp vector PDF charts. Defaults to <c>true</c>.</summary>
+        public bool IncludeCharts { get; set; } = true;
+
+        /// <summary>Emits clickable PDF link annotations (<c>/Subtype /Link</c>) for external URLs and internal sheet links. Defaults to <c>true</c>.</summary>
+        public bool IncludeHyperlinks { get; set; } = true;
 
         internal (float Width, float Height) ResolveDimensions(bool isLandscape)
         {

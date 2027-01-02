@@ -87,6 +87,10 @@ Place JXLS commands inside **Excel cell comments** (notes) on the top-left cell 
 | `jx:checkbox` | `value`, `lastCell` | `checkedText`, `uncheckedText`, `checkedColor`, `uncheckedColor`, `nativeBoolean` | `jx:checkbox(value="${item.Done}" checkedColor="#16A34A" lastCell="D2")` |
 | `jx:pivot` | `sourceRange`, `lastCell` | `rows`, `columns`, `values` (`"Col:sum,Col2:count"`), `filters`, `agg`, `styleName` | `jx:pivot(sourceRange="Data!A1:D2" rows="Region" columns="Quarter" values="Amount:sum" lastCell="A3")` |
 | `jx:lock` | `lastCell` | `locked` (`"false"`/`"true"`/`"${expr}"`), `hidden` | `jx:lock(locked="false" hidden="true" lastCell="B2")` |
+| `jx:hyperlink` | `lastCell` | `url`, `sheet`, `email`, `label` | `jx:hyperlink(url="${item.Url}" label="${item.Name}" lastCell="B2")` |
+| `jx:shape` | `lastCell` | `type`, `text`, `fill`, `textColor`, `borderColor`, `fontSize`, `bold`, `width`, `height` | `jx:shape(type="roundRect" text="KPI: ${kpi}" fill="#1E3A8A" textColor="#FFFFFF" lastCell="D4")` |
+| `jx:subtotal` | `lastCell` | `function` (`SUM`/`AVERAGE`/`COUNT`/`COUNTA`/`MAX`/`MIN`), `range`, `label`, `ignoreHidden`, `groupOutline`, `collapse` | `jx:subtotal(function="SUM" range="B2:B2" label="Subtotal" groupOutline="true" lastCell="C3")` |
+| `jx:threadComment` | `lastCell` | `author`, `text`, `replies` (`"Bob: OK|Carol: Done"`), `resolved` | `jx:threadComment(author="Alice" text="Verify ${amt}" replies="Bob: Approved" resolved="true" lastCell="B2")` |
 
 ---
 
@@ -118,15 +122,19 @@ JxlsNpoiTemplateFillerBuilder.NewInstance()
 
 ---
 
-## Enterprise Builder Extensions (v5.1–v6.0)
+## Enterprise Builder Extensions (v5.1–v7.0)
 
 ```csharp
 JxlsNpoiTemplateFillerBuilder.NewInstance()
     .WithTemplate("template.xlsx")
-    .WithFormulaEvaluation()                                     // In-process calc + XLOOKUP/IFS/TEXTJOIN/SWITCH/IFNA/MAXIFS/MINIFS
+    .WithFormulaEvaluation()                                     // In-process calc + XLOOKUP/XMATCH/IFS/TEXTJOIN + Dynamic Arrays (UNIQUE/SORT/FILTER/SEQUENCE/TEXTSPLIT/VSTACK/HSTACK/LET)
     .WithCustomFunction("TAX_VN", args => Convert.ToDecimal(args[0]) * 0.08m)
     .WithFormulaInjectionProtection()                            // Neutralize CWE-1236 / DDE payloads
     .WithPiiRedaction()                                          // Redact emails, phones, cards, national IDs
+    .WithPrivacyScrubber(o => { o.ScrubMetadata = true; o.RemoveHiddenSheets = true; })
+    .WithSensitivityLabel(SensitivityLabelOptions.Confidential()) // Microsoft Purview MSIP_Label_* in docProps/custom.xml
+    .WithTheme(WorkbookThemeOptions.CorporateBlue())             // Corporate OOXML theme1.xml palette & fonts
+    .WithTableOfContents()                                       // Auto-generated navigable Contents sheet at index 0
     .WithMacroPolicy(MacroPolicy.Strip)                          // Preserve | Strip | Reject xl/vbaProject.bin
     .WithWorkbookProtection("pw", lockStructure: true)           // Lock sheets/windows
     .WithSheetProtection("sheetPw")                              // Pair with jx:lock(locked="false")
@@ -137,17 +145,17 @@ JxlsNpoiTemplateFillerBuilder.NewInstance()
 
 ## Key Namespaces
 
-- `Jxls.Transform.Npoi`: `JxlsNpoiTemplateFillerBuilder`, `NpoiTransformer`, `NpoiTransformerFactory`, `WritableHyperlink`, `SheetViewOptions`
-- `Jxls.Npoi.Calculation`: `FormulaEvaluationOptions`, `JxlsFormulaEvaluator`
-- `Jxls.Npoi.Security`: `WorkbookDigitalSigner`, `WorkbookMacroHelper`, `MacroPolicy`, `FormulaInjectionOptions`, `PiiRedactionOptions`
-- `Jxls.Npoi.Export`: `NpoiSvgExporter`, `SvgExportOptions`, `JxlsExportExtensions`
+- `Jxls.Transform.Npoi`: `JxlsNpoiTemplateFillerBuilder`, `NpoiTransformer`, `NpoiTransformerFactory`, `WritableHyperlink`, `SheetViewOptions`, `TocOptions`, `JxlsBatchProcessor`
+- `Jxls.Npoi.Calculation`: `FormulaEvaluationOptions`, `JxlsFormulaEvaluator`, `DynamicArrayEvaluator`, `JxlsFormulaAuditor`, `JxlsGoalSeek`, `JxlsWhatIfSolver`
+- `Jxls.Npoi.Security`: `WorkbookDigitalSigner`, `WorkbookMacroHelper`, `MacroPolicy`, `FormulaInjectionOptions`, `PiiRedactionOptions`, `WorkbookThemeOptions`, `DocumentPrivacyScrubber`, `PrivacyScrubOptions`, `SensitivityLabelOptions`
+- `Jxls.Npoi.Export`: `NpoiSvgExporter`, `ChartDataExtractor`, `NpoiHtmlExporter` (`Interactive = true`), `NpoiOdsExporter`, `OdsExportOptions`, `JxlsExportExtensions`
 - `Jxls.Builder`: `JxlsOutputFile`, `JxlsOutputStream`, `JxlsStreaming`, `KeepTemplateSheet`
 - `Jxls.Formula`: `StandardFormulaProcessor`, `FastFormulaProcessor`
 - `Jxls.Command`: `EachCommand`, `IfCommand`, `GridCommand`, `UpdateCellCommand`, `ICellDataUpdater`
-- `Jxls.Command.Npoi`: `MergeCellsCommand`, `AreaColumnMergeCommand`, `AutoRowHeightCommand`, `ImageCommand`, `ChartCommand`, `FormatCommand`, `CheckboxCommand`, `PivotCommand`, `LockCommand`
+- `Jxls.Command.Npoi`: `MergeCellsCommand`, `AreaColumnMergeCommand`, `AutoRowHeightCommand`, `ImageCommand`, `ChartCommand`, `FormatCommand`, `CheckboxCommand`, `PivotCommand`, `LockCommand`, `HyperlinkCommand`, `ShapeCommand`, `SubtotalCommand`, `ThreadedCommentCommand`
 - `Jxls.Template`: `SimpleExporter`
 - `Jxls.Common`: `CellRef`, `AreaRef`, `CellData`, `ImageType`, `GroupData`, `JsonContextExtensions`, `DataTableContextExtensions`
 - `Jxls.Validation.Npoi`: `JxlsTemplateValidator`, `TemplateValidationOptions`, `TemplateValidationResult`, `TemplateValidationIssue`
-- `Jxls.Npoi.Pdf` *(optional package)*: `NpoiPdfExporter`, `PdfExportOptions` (Bookmarks, Vector Sparklines, Metadata, Unicode TTF), `JxlsPdfBuilderExtensions.BuildAndFillToPdf`
-- `Jxls.Npoi.Reader` *(optional package)*: `ExcelReader.FromTemplate<T>`
-- `Jxls.Cli` *(dotnet tool `jxls`)*: `jxls validate`, `jxls fill --format xlsx|svg|html|csv|json|md`, `jxls diff`
+- `Jxls.Npoi.Pdf` *(optional package)*: `NpoiPdfExporter`, `PdfExportOptions` (Vector Charts, PDF/A-2b, RC4-128 Encryption, Clickable Hyperlinks, Bookmarks, Vector Sparklines, Metadata, Unicode TTF), `PdfCompliance`, `JxlsPdfBuilderExtensions.BuildAndFillToPdf`
+- `Jxls.Npoi.Reader` *(optional package)*: `ExcelReader.FromTemplate<T>`, `JxlsStreamingReader` (forward-only SAX `O(1)` memory)
+- `Jxls.Cli` *(dotnet tool `jxls`)*: `jxls validate`, `jxls fill --format xlsx|svg|html|csv|json|md|ods [--interactive]`, `jxls diff`, `jxls scaffold`, `jxls audit`, `jxls scrub`, `jxls batch`

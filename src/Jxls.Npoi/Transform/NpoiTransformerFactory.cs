@@ -19,6 +19,8 @@ namespace Jxls.Transform.Npoi
         public MacroPolicy MacroPolicy { get; set; } = MacroPolicy.Preserve;
         public X509Certificate2? SigningCertificate { get; set; }
         public WorkbookThemeOptions? ThemeOptions { get; set; }
+        public PrivacyScrubOptions? PrivacyScrubOptions { get; set; }
+        public SensitivityLabelOptions? SensitivityLabel { get; set; }
 
         public ITransformer Create(
             Stream template,
@@ -61,6 +63,14 @@ namespace Jxls.Transform.Npoi
                 if (ThemeOptions != null)
                 {
                     npoiTransformer.ThemeOptions = ThemeOptions;
+                }
+                if (PrivacyScrubOptions != null)
+                {
+                    npoiTransformer.PrivacyScrubOptions = PrivacyScrubOptions;
+                }
+                if (SensitivityLabel != null)
+                {
+                    npoiTransformer.SensitivityLabel = SensitivityLabel;
                 }
             }
             return transformer;
