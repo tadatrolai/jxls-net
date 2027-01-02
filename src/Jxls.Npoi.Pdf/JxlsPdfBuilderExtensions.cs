@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Jxls.Npoi.Pdf.Raster;
 using Jxls.Transform.Npoi;
 
 namespace Jxls.Npoi.Pdf
@@ -63,6 +64,46 @@ namespace Jxls.Npoi.Pdf
 
             using var fs = File.Create(pdfFilePath);
             builder.BuildAndFillToPdf(data, fs, options);
+        }
+
+        /// <summary>
+        /// Fills the Excel template with <paramref name="data"/> and rasterizes the target worksheet
+        /// directly to a pure-managed RGBA PNG byte array (zero native / SkiaSharp dependencies).
+        /// </summary>
+        public static byte[] BuildAndFillToPng(
+            this JxlsNpoiTemplateFillerBuilder builder,
+            IDictionary<string, object?> data,
+            PngRasterOptions? options = null)
+        {
+            if (builder == null) throw new ArgumentNullException(nameof(builder));
+            if (data == null) throw new ArgumentNullException(nameof(data));
+
+            byte[] excelBytes = builder.BuildAndFill(data);
+            using var excelMs = new MemoryStream(excelBytes, writable: false);
+            return NpoiPngRasterizer.RenderToPng(excelMs, options);
+        }
+
+        /// <summary>
+        /// Fills the Excel template with <paramref name="data"/> and writes the rasterized PNG to <paramref name="pngFilePath"/>.
+        /// </summary>
+        public static void BuildAndFillToPng(
+            this JxlsNpoiTemplateFillerBuilder builder,
+            IDictionary<string, object?> data,
+            string pngFilePath,
+            PngRasterOptions? options = null)
+        {
+            if (string.IsNullOrWhiteSpace(pngFilePath))
+            {
+                throw new ArgumentException("PNG output path must not be null or empty.", nameof(pngFilePath));
+            }
+
+            byte[] pngBytes = builder.BuildAndFillToPng(data, options);
+            string? dir = Path.GetDirectoryName(pngFilePath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+            File.WriteAllBytes(pngFilePath, pngBytes);
         }
     }
 }

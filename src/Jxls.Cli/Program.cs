@@ -14,6 +14,7 @@ using Jxls.Npoi.Calculation;
 using Jxls.Npoi.Diff;
 using Jxls.Npoi.Export;
 using Jxls.Npoi.Optimization;
+using Jxls.Npoi.Pdf.Raster;
 using Jxls.Npoi.Security;
 using Jxls.Npoi.Template;
 using Jxls.Transform.Npoi;
@@ -61,6 +62,7 @@ namespace Jxls.Cli
                 "optimize" => RunOptimize(args.Skip(1).ToArray(), stdout, stderr),
                 "merge" => RunMerge(args.Skip(1).ToArray(), stdout, stderr),
                 "reverse" => RunReverse(args.Skip(1).ToArray(), stdout, stderr),
+                "render" => RunRender(args.Skip(1).ToArray(), stdout, stderr),
                 _ => Fail(stderr, $"Unknown command '{args[0]}'. Run 'jxls --help' for usage.", 2)
             };
         }
@@ -822,9 +824,63 @@ namespace Jxls.Cli
             }
         }
 
+        private static int RunRender(string[] args, TextWriter stdout, TextWriter stderr)
+        {
+            if (args.Length == 0)
+            {
+                return Fail(stderr, "Missing input file. Usage: jxls render <in.xlsx> --out <out.png> [--sheet Name] [--scale 1.0]", 2);
+            }
+
+            string inputPath = args[0];
+            string? outPath = null;
+            var options = new PngRasterOptions();
+
+            for (int i = 1; i < args.Length; i++)
+            {
+                switch (args[i])
+                {
+                    case "--out" when i + 1 < args.Length:
+                        outPath = args[++i];
+                        break;
+                    case "--sheet" when i + 1 < args.Length:
+                        options.SheetName = args[++i];
+                        break;
+                    case "--scale" when i + 1 < args.Length:
+                        if (float.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out float sc) && sc > 0f)
+                            options.Scale = sc;
+                        break;
+                    case "--no-gridlines":
+                        options.ShowGridlines = false;
+                        break;
+                    default:
+                        return Fail(stderr, $"Unknown option '{args[i]}'.", 2);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(outPath))
+                return Fail(stderr, "Missing required --out <out.png> option.", 2);
+            if (!File.Exists(inputPath))
+                return Fail(stderr, $"Input file not found: {inputPath}", 2);
+
+            try
+            {
+                using var fs = File.OpenRead(inputPath);
+                byte[] png = NpoiPngRasterizer.RenderToPng(fs, options);
+                string? dir = Path.GetDirectoryName(outPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllBytes(outPath!, png);
+                stdout.WriteLine($"Rendered PNG ({png.Length:N0} bytes) written to: {outPath}");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                return Fail(stderr, $"Failed to render PNG: {ex.Message}", 1);
+            }
+        }
+
         private static void PrintUsage(TextWriter stdout)
         {
-            stdout.WriteLine("Jxls.Net CLI — Validate, fill, diff, merge, optimize, reverse, scaffold, audit, scrub, and batch-generate JXLS Excel templates.");
+            stdout.WriteLine("Jxls.Net CLI — Validate, fill, diff, merge, optimize, reverse, render, scaffold, audit, scrub, and batch-generate JXLS Excel templates.");
             stdout.WriteLine();
             stdout.WriteLine("Usage:");
             stdout.WriteLine("  jxls validate <template.xlsx> [--data sample.json] [--extra-commands qr,barcode] [--json] [--allow-no-area]");
@@ -833,6 +889,7 @@ namespace Jxls.Cli
             stdout.WriteLine("  jxls optimize <in.xlsx> --out <out.xlsx> [--json]");
             stdout.WriteLine("  jxls merge <base.xlsx> <ours.xlsx> <theirs.xlsx> --out <merged.xlsx> [--strategy mark|ours|theirs] [--no-audit] [--json|--markdown]");
             stdout.WriteLine("  jxls reverse <sample.xlsx> --out <template.xlsx> [--model <Model.cs>] [--json-out <sample.json>] [--items items] [--var item]");
+            stdout.WriteLine("  jxls render <in.xlsx> --out <out.png> [--sheet Name] [--scale 1.0] [--no-gridlines]");
             stdout.WriteLine("  jxls scaffold <template.xlsx> [--lang csharp|json-schema|sample-json] [--namespace MyApp.Models] [--root ReportContext] [--out path]");
             stdout.WriteLine("  jxls audit <file.xlsx> [--json]");
             stdout.WriteLine("  jxls scrub <in.xlsx> --out <out.xlsx> [--label Confidential] [--remove-comments] [--remove-hidden]");

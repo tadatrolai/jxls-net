@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace Jxls.Npoi.Pdf.Internal
@@ -33,6 +34,14 @@ namespace Jxls.Npoi.Pdf.Internal
         public string? Keywords { get; set; }
         public PdfCompliance Compliance { get; set; } = PdfCompliance.Standard;
         public PdfEncryption? Encryption { get; set; }
+        public bool EnablePdfUa { get; set; }
+        public string DocumentLanguage { get; set; } = "en-US";
+        public PdfUaStructureCollector UaStructure { get; } = new();
+        public X509Certificate2? SigningCertificate { get; set; }
+        public string? SignatureReason { get; set; }
+        public string? SignatureLocation { get; set; }
+        public string? SignatureContactInfo { get; set; }
+        public string? SignatureSignerName { get; set; }
 
         public PdfDocumentWriter(bool compressStreams, TrueTypeFontData? unicodeFont = null, bool forceUnicodeForAscii = false)
         {
@@ -123,17 +132,36 @@ namespace Jxls.Npoi.Pdf.Internal
                 imageObjIds.Add((img.Key, imgId, smaskId, img.Image));
             }
 
-            var pageObjIds = new List<(int PageId, int ContentId, List<int> AnnotIds)>(_pages.Count);
+            var pageObjIds = new List<(int PageId, int ContentId, List<int> LinkAnnotIds, List<int> WidgetAnnotIds)>(_pages.Count);
+            var allAcroFormFieldIds = new List<int>();
             for (int i = 0; i < _pages.Count; i++)
             {
                 int pageId = nextObjId++;
                 int contentId = nextObjId++;
-                var annotIds = new List<int>(_pages[i].Links.Count);
+                var linkAnnotIds = new List<int>(_pages[i].Links.Count);
                 for (int a = 0; a < _pages[i].Links.Count; a++)
                 {
-                    annotIds.Add(nextObjId++);
+                    linkAnnotIds.Add(nextObjId++);
                 }
-                pageObjIds.Add((pageId, contentId, annotIds));
+                var widgetAnnotIds = new List<int>(_pages[i].FormWidgets.Count);
+                for (int w = 0; w < _pages[i].FormWidgets.Count; w++)
+                {
+                    int wId = nextObjId++;
+                    widgetAnnotIds.Add(wId);
+                    allAcroFormFieldIds.Add(wId);
+                }
+                pageObjIds.Add((pageId, contentId, linkAnnotIds, widgetAnnotIds));
+            }
+
+            // Optional PAdES / PKCS#7 Digital Signature objects (Widget + Signature Dictionary)
+            bool hasSignature = SigningCertificate != null;
+            int sigFieldObjId = 0;
+            int sigValueObjId = 0;
+            if (hasSignature)
+            {
+                sigFieldObjId = nextObjId++;
+                sigValueObjId = nextObjId++;
+                allAcroFormFieldIds.Add(sigFieldObjId);
             }
 
             // Optional Outlines (Bookmarks)
@@ -157,15 +185,18 @@ namespace Jxls.Npoi.Pdf.Internal
                 }
             }
 
-            // Optional PDF/A-2b Metadata & sRGB OutputIntent ICC profile
-            bool isPdfA = Compliance == PdfCompliance.PdfA2b;
-            int xmpObjId = 0;
-            int iccObjId = 0;
-            if (isPdfA)
+            // Optional PDF/UA-1 Structure Tree
+            PdfUaTagWriter.StructureLayout? uaLayout = null;
+            if (EnablePdfUa)
             {
-                xmpObjId = nextObjId++;
-                iccObjId = nextObjId++;
+                uaLayout = PdfUaTagWriter.AllocateIds(UaStructure, ref nextObjId);
             }
+
+            // Optional PDF/A-2b and/or PDF/UA-1 XMP Metadata & sRGB OutputIntent ICC profile
+            bool isPdfA = Compliance == PdfCompliance.PdfA2b;
+            bool emitXmp = isPdfA || EnablePdfUa;
+            int xmpObjId = emitXmp ? nextObjId++ : 0;
+            int iccObjId = isPdfA ? nextObjId++ : 0;
 
             // Optional Encryption dictionary
             int encryptObjId = Encryption != null ? nextObjId++ : 0;
@@ -200,16 +231,38 @@ namespace Jxls.Npoi.Pdf.Internal
             }
 
             // Header + binary marker
-            WriteAscii(isPdfA ? "%PDF-1.7\n" : "%PDF-1.4\n");
+            bool isAes256 = Encryption?.Algorithm == PdfEncryptionAlgorithm.Aes256;
+            string pdfVersion = isAes256 ? "%PDF-2.0\n" : (isPdfA || EnablePdfUa || hasSignature ? "%PDF-1.7\n" : "%PDF-1.4\n");
+            WriteAscii(pdfVersion);
             WriteBytes(new byte[] { (byte)'%', 0xE2, 0xE3, 0xCF, 0xD3, (byte)'\n' });
 
             // 1: Catalog
             offsets[1] = buffer.Position;
             string outlinesRef = outlinesRootId > 0 ? $" /Outlines {outlinesRootId} 0 R /PageMode /UseOutlines" : string.Empty;
-            string pdfARef = isPdfA
-                ? $" /Metadata {xmpObjId} 0 R /OutputIntents [ << /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) /RegistryName (http://www.color.org) /Info (sRGB IEC61966-2.1) /DestOutputProfile {iccObjId} 0 R >> ]"
+            string xmpRef = xmpObjId > 0 ? $" /Metadata {xmpObjId} 0 R" : string.Empty;
+            string pdfAIntentRef = isPdfA
+                ? $" /OutputIntents [ << /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) /RegistryName (http://www.color.org) /Info (sRGB IEC61966-2.1) /DestOutputProfile {iccObjId} 0 R >> ]"
                 : string.Empty;
-            WriteAscii($"1 0 obj\n<< /Type /Catalog /Pages 2 0 R{outlinesRef}{pdfARef} >>\nendobj\n");
+            string uaCatalogRef = EnablePdfUa && uaLayout != null
+                ? $" /MarkInfo << /Marked true >> /Lang ({EscapeAsciiString(string.IsNullOrWhiteSpace(DocumentLanguage) ? "en-US" : DocumentLanguage)}) /ViewerPreferences << /DisplayDocTitle true >> /StructTreeRoot {uaLayout.StructTreeRootId} 0 R"
+                : string.Empty;
+            string acroFormRef = string.Empty;
+            if (allAcroFormFieldIds.Count > 0)
+            {
+                var afSb = new StringBuilder(" /AcroForm << /Fields [ ");
+                foreach (int fid in allAcroFormFieldIds)
+                {
+                    afSb.Append(fid).Append(" 0 R ");
+                }
+                afSb.Append("] /NeedAppearances true");
+                if (hasSignature)
+                {
+                    afSb.Append(" /SigFlags 3");
+                }
+                afSb.Append(" /DR << /Font << /F1 3 0 R >> >> >>");
+                acroFormRef = afSb.ToString();
+            }
+            WriteAscii($"1 0 obj\n<< /Type /Catalog /Pages 2 0 R{outlinesRef}{xmpRef}{pdfAIntentRef}{uaCatalogRef}{acroFormRef} >>\nendobj\n");
 
             // 2: Pages
             offsets[2] = buffer.Position;
@@ -344,33 +397,44 @@ namespace Jxls.Npoi.Pdf.Internal
             }
             string xobjRes = xobjResSb.ToString();
 
-            // Pages, Content streams & Link Annotations
+            // Pages, Content streams, Link Annotations & AcroForm Widget Annotations
             for (int i = 0; i < _pages.Count; i++)
             {
                 var page = _pages[i];
                 int pageObjId = pageObjIds[i].PageId;
                 int contentObjId = pageObjIds[i].ContentId;
-                var annotIds = pageObjIds[i].AnnotIds;
+                var linkAnnotIds = pageObjIds[i].LinkAnnotIds;
+                var widgetAnnotIds = pageObjIds[i].WidgetAnnotIds;
+                bool attachSigField = hasSignature && i == 0;
 
                 string annotsRef = string.Empty;
-                if (annotIds.Count > 0)
+                if (linkAnnotIds.Count > 0 || widgetAnnotIds.Count > 0 || attachSigField)
                 {
                     var aSb = new StringBuilder(" /Annots [ ");
-                    for (int a = 0; a < annotIds.Count; a++)
+                    for (int a = 0; a < linkAnnotIds.Count; a++)
                     {
-                        aSb.Append(annotIds[a]).Append(" 0 R ");
+                        aSb.Append(linkAnnotIds[a]).Append(" 0 R ");
+                    }
+                    for (int w = 0; w < widgetAnnotIds.Count; w++)
+                    {
+                        aSb.Append(widgetAnnotIds[w]).Append(" 0 R ");
+                    }
+                    if (attachSigField)
+                    {
+                        aSb.Append(sigFieldObjId).Append(" 0 R ");
                     }
                     aSb.Append(']');
                     annotsRef = aSb.ToString();
                 }
 
+                string tabsRef = EnablePdfUa ? " /Tabs /S" : string.Empty;
                 offsets[pageObjId] = buffer.Position;
                 WriteAscii(
                     $"{pageObjId} 0 obj\n" +
                     $"<< /Type /Page /Parent 2 0 R " +
                     $"/MediaBox [ 0 0 {Fmt(page.WidthPt)} {Fmt(page.HeightPt)} ] " +
                     $"/Resources << /Font << {fontRes} >>{xobjRes} >> " +
-                    $"/Contents {contentObjId} 0 R{annotsRef} >>\nendobj\n");
+                    $"/Contents {contentObjId} 0 R{annotsRef}{tabsRef} >>\nendobj\n");
 
                 byte[] rawContent = Encoding.ASCII.GetBytes(page.GetContentStream());
                 byte[] streamBytes = MaybeEncryptStream(contentObjId, _compressStreams ? ZlibCompress(rawContent) : rawContent);
@@ -387,9 +451,9 @@ namespace Jxls.Npoi.Pdf.Internal
                 WriteBytes(streamBytes);
                 WriteAscii("\nendstream\nendobj\n");
 
-                for (int a = 0; a < annotIds.Count; a++)
+                for (int a = 0; a < linkAnnotIds.Count; a++)
                 {
-                    int annotObjId = annotIds[a];
+                    int annotObjId = linkAnnotIds[a];
                     var link = page.Links[a];
                     float y1 = page.HeightPt - link.YTop - link.Height;
                     float y2 = page.HeightPt - link.YTop;
@@ -421,6 +485,62 @@ namespace Jxls.Npoi.Pdf.Internal
                             $"<< /Type /Annot /Subtype /Link /Rect {rect} /Border [ 0 0 0 ] >>\nendobj\n");
                     }
                 }
+
+                for (int w = 0; w < widgetAnnotIds.Count; w++)
+                {
+                    int wObjId = widgetAnnotIds[w];
+                    var widget = page.FormWidgets[w];
+                    offsets[wObjId] = buffer.Position;
+                    string dict = PdfAcroFormWriter.BuildWidgetDictionary(
+                        wObjId, pageObjId, page.HeightPt, widget, EncodeMeta, EncodeAsciiStr);
+                    WriteAscii($"{wObjId} 0 obj\n{dict}\nendobj\n");
+                }
+            }
+
+            // Optional PAdES / PKCS#7 Signature Field & Signature Value Dictionary (placeholders patched after EOF)
+            long byteRangePos = -1;
+            int byteRangePlaceholderLen = 0;
+            long contentsHexStartPos = -1; // position of '<'
+            long contentsHexEndPos = -1;   // position right after '>'
+            if (hasSignature && SigningCertificate != null)
+            {
+                int firstPageId = pageObjIds[0].PageId;
+                offsets[sigFieldObjId] = buffer.Position;
+                WriteAscii(
+                    $"{sigFieldObjId} 0 obj\n" +
+                    $"<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /V {sigValueObjId} 0 R " +
+                    $"/P {firstPageId} 0 R /Rect [ 0 0 0 0 ] /F 132 >>\nendobj\n");
+
+                offsets[sigValueObjId] = buffer.Position;
+                string sigTime = $"D:{DateTime.UtcNow:yyyyMMddHHmmss}Z";
+                string signerName = string.IsNullOrWhiteSpace(SignatureSignerName)
+                    ? (SigningCertificate.GetNameInfo(X509NameType.SimpleName, false) ?? "Jxls.Net Signer")
+                    : SignatureSignerName!;
+                WriteAscii($"{sigValueObjId} 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange ");
+                byteRangePos = buffer.Position;
+                const string brPlaceholder = "[0 0000000000 0000000000 0000000000]";
+                byteRangePlaceholderLen = brPlaceholder.Length;
+                WriteAscii(brPlaceholder);
+                WriteAscii(" /Contents ");
+                contentsHexStartPos = buffer.Position;
+                WriteAscii("<");
+                WriteAscii(new string('0', PdfDigitalSigner.ReservedSignatureBytes * 2));
+                WriteAscii(">");
+                contentsHexEndPos = buffer.Position;
+                WriteAscii($" /M ({EscapeAsciiString(sigTime)}) /Name {EncodePdfMetaString(signerName)}");
+                if (!string.IsNullOrWhiteSpace(SignatureReason))
+                {
+                    WriteAscii($" /Reason {EncodePdfMetaString(SignatureReason!)}");
+                }
+                if (!string.IsNullOrWhiteSpace(SignatureLocation))
+                {
+                    WriteAscii($" /Location {EncodePdfMetaString(SignatureLocation!)}");
+                }
+                if (!string.IsNullOrWhiteSpace(SignatureContactInfo))
+                {
+                    WriteAscii($" /ContactInfo {EncodePdfMetaString(SignatureContactInfo!)}");
+                }
+                WriteAscii(" >>\nendobj\n");
             }
 
             // Optional Outlines (PDF Bookmarks)
@@ -446,15 +566,34 @@ namespace Jxls.Npoi.Pdf.Internal
                 }
             }
 
-            // Optional PDF/A-2b XMP Metadata & sRGB ICC OutputIntent Profile
-            if (isPdfA)
+            // Optional PDF/UA-1 Structure Tree objects
+            if (EnablePdfUa && uaLayout != null)
             {
-                byte[] xmpBytes = PdfAComplianceWriter.BuildXmpMetadata(Title, Author, Subject, Keywords);
+                var pageIdList = new List<int>(pageObjIds.Count);
+                for (int i = 0; i < pageObjIds.Count; i++) pageIdList.Add(pageObjIds[i].PageId);
+
+                PdfUaTagWriter.WriteObjects(
+                    uaLayout,
+                    pageIdList,
+                    EncodeMeta,
+                    (objId, dictBody) =>
+                    {
+                        offsets[objId] = buffer.Position;
+                        WriteAscii($"{objId} 0 obj\n{dictBody}\nendobj\n");
+                    });
+            }
+
+            // Optional PDF/A-2b and/or PDF/UA-1 XMP Metadata & sRGB ICC OutputIntent Profile
+            if (emitXmp && xmpObjId > 0)
+            {
+                byte[] xmpBytes = PdfAComplianceWriter.BuildXmpMetadata(Title, Author, Subject, Keywords, includePdfA: isPdfA, includePdfUa: EnablePdfUa);
                 offsets[xmpObjId] = buffer.Position;
                 WriteAscii($"{xmpObjId} 0 obj\n<< /Type /Metadata /Subtype /XML /Length {xmpBytes.Length} >>\nstream\n");
                 WriteBytes(xmpBytes);
                 WriteAscii("\nendstream\nendobj\n");
-
+            }
+            if (isPdfA && iccObjId > 0)
+            {
                 byte[] iccRaw = PdfAComplianceWriter.BuildMinimalSrgbIccProfile();
                 byte[] iccCompressed = ZlibCompress(iccRaw);
                 offsets[iccObjId] = buffer.Position;
@@ -497,6 +636,42 @@ namespace Jxls.Npoi.Pdf.Internal
             WriteAscii(
                 $"trailer\n<< /Size {totalObjects + 1} /Root 1 0 R /Info {infoObjId} 0 R{encryptRef} /ID [ {idHex} {idHex} ] >>\n" +
                 $"startxref\n{xrefPos}\n%%EOF\n");
+
+            if (hasSignature && SigningCertificate != null && byteRangePos >= 0 && contentsHexStartPos > 0)
+            {
+                byte[] pdfBytes = buffer.ToArray();
+                int r1Offset = 0;
+                int r1Len = (int)contentsHexStartPos;
+                int r2Offset = (int)contentsHexEndPos;
+                int r2Len = pdfBytes.Length - r2Offset;
+
+                string actualBr = $"[0 {r1Len} {r2Offset} {r2Len}]";
+                if (actualBr.Length > byteRangePlaceholderLen)
+                {
+                    throw new InvalidOperationException("PDF file exceeds ByteRange placeholder width.");
+                }
+                string paddedBr = actualBr.PadRight(byteRangePlaceholderLen, ' ');
+                byte[] brBytes = Encoding.ASCII.GetBytes(paddedBr);
+                Buffer.BlockCopy(brBytes, 0, pdfBytes, (int)byteRangePos, brBytes.Length);
+
+                byte[] pkcs7 = PdfDigitalSigner.CreateDetachedPkcs7Signature(
+                    SigningCertificate, pdfBytes, r1Offset, r1Len, r2Offset, r2Len);
+                if (pkcs7.Length > PdfDigitalSigner.ReservedSignatureBytes)
+                {
+                    throw new InvalidOperationException($"Detached PKCS#7 signature ({pkcs7.Length} bytes) exceeds reserved buffer ({PdfDigitalSigner.ReservedSignatureBytes} bytes).");
+                }
+
+                var hexSb = new StringBuilder(pkcs7.Length * 2);
+                for (int i = 0; i < pkcs7.Length; i++)
+                {
+                    hexSb.Append(pkcs7[i].ToString("X2", CultureInfo.InvariantCulture));
+                }
+                byte[] sigHexBytes = Encoding.ASCII.GetBytes(hexSb.ToString());
+                Buffer.BlockCopy(sigHexBytes, 0, pdfBytes, (int)contentsHexStartPos + 1, sigHexBytes.Length);
+
+                output.Write(pdfBytes, 0, pdfBytes.Length);
+                return;
+            }
 
             buffer.Position = 0;
             buffer.CopyTo(output);
@@ -642,10 +817,46 @@ namespace Jxls.Npoi.Pdf.Internal
         private readonly TrueTypeFontData? _unicodeFont;
         private readonly bool _forceUnicodeForAscii;
         private readonly Action<ushort, int>? _registerGlyph;
+        private int _nextMcid;
         public List<PdfLinkAnnotation> Links { get; } = new();
+        public List<PdfFormWidgetAnnotation> FormWidgets { get; } = new();
 
         public float WidthPt { get; }
         public float HeightPt { get; }
+
+        public int BeginMarkedContent(string tag)
+        {
+            int mcid = _nextMcid++;
+            _sb.Append('/').Append(tag).Append(" <</MCID ").Append(mcid).Append(">> BDC\n");
+            return mcid;
+        }
+
+        public void EndMarkedContent()
+        {
+            _sb.Append("EMC\n");
+        }
+
+        public void StrokeRect(float x, float yTop, float w, float h, float lineWidth, float r, float g, float b)
+        {
+            float yPdf = HeightPt - yTop - h;
+            _sb.Append("q ")
+               .Append(PdfDocumentWriter.Fmt(lineWidth)).Append(" w ")
+               .Append(PdfDocumentWriter.Fmt(r)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(g)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(b)).Append(" RG ")
+               .Append(PdfDocumentWriter.Fmt(x)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(yPdf)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(w)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(h)).Append(" re S Q\n");
+        }
+
+        public void AddFormWidget(PdfFormWidgetAnnotation widget)
+        {
+            if (widget != null && widget.Width > 0f && widget.Height > 0f)
+            {
+                FormWidgets.Add(widget);
+            }
+        }
 
         public PdfPage(
             float widthPt,

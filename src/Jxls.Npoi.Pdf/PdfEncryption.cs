@@ -6,8 +6,12 @@ using System.Text;
 namespace Jxls.Npoi.Pdf.Internal
 {
     /// <summary>
-    /// Pure-managed PDF Standard Security Handler (ISO 32000-1 §7.6.3, V=2, R=3, RC4-128).
-    /// Encrypts PDF streams and strings using User/Owner passwords and permission flags with zero native dependencies.
+    /// Pure-managed PDF Standard Security Handler supporting:
+    /// <list type="bullet">
+    ///   <item>RC4-128 (ISO 32000-1 §7.6.3, V=2, R=3)</item>
+    ///   <item>AES-256 (ISO 32000-2 §7.6.4, V=5, R=6, Algorithm 2.A/2.B + AES-256-CBC)</item>
+    /// </list>
+    /// Zero native dependencies; works on both <c>netstandard2.0</c> and <c>net8.0</c>.
     /// </summary>
     internal sealed class PdfEncryption
     {
@@ -19,9 +23,13 @@ namespace Jxls.Npoi.Pdf.Internal
             0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A
         };
 
+        public PdfEncryptionAlgorithm Algorithm { get; }
         public byte[] FileId { get; }
         public byte[] OwnerEntry { get; }
         public byte[] UserEntry { get; }
+        public byte[]? OwnerEncryptedKey { get; }
+        public byte[]? UserEncryptedKey { get; }
+        public byte[]? PermsEntry { get; }
         public int Permissions { get; }
         private readonly byte[] _fileKey;
 
@@ -31,9 +39,11 @@ namespace Jxls.Npoi.Pdf.Internal
             bool allowPrint,
             bool allowCopy,
             bool allowModify,
-            byte[] fileId)
+            byte[] fileId,
+            PdfEncryptionAlgorithm algorithm = PdfEncryptionAlgorithm.Rc4_128)
         {
             FileId = fileId ?? throw new ArgumentNullException(nameof(fileId));
+            Algorithm = algorithm;
 
             // ISO 32000-1 Table 22 permission bits (bits 1-2 = 0, bits 7-8 = 1, bits 13-32 = 1)
             uint p = 0xFFFFF0C0u;
@@ -45,14 +55,79 @@ namespace Jxls.Npoi.Pdf.Internal
             string effectiveUser = userPassword ?? string.Empty;
             string effectiveOwner = string.IsNullOrEmpty(ownerPassword) ? effectiveUser : ownerPassword!;
 
-            OwnerEntry = ComputeOwnerEntry(effectiveUser, effectiveOwner);
-            _fileKey = ComputeFileKey(effectiveUser, OwnerEntry, Permissions, FileId);
-            UserEntry = ComputeUserEntry(_fileKey, FileId);
+            if (algorithm == PdfEncryptionAlgorithm.Aes256)
+            {
+                // ISO 32000-2 §7.6.4 (V=5, R=6, AES-256)
+                _fileKey = RandomBytes(32);
+
+                byte[] uBytes = TruncateUtf8(effectiveUser, 127);
+                byte[] oBytes = TruncateUtf8(effectiveOwner, 127);
+
+                // Algorithm 8: Compute U (48 bytes) and UE (32 bytes)
+                byte[] uValidationSalt = RandomBytes(8);
+                byte[] uKeySalt = RandomBytes(8);
+                byte[] uHash = ComputeR6Hash(uBytes, uValidationSalt, Array.Empty<byte>());
+                UserEntry = Concat(uHash, uValidationSalt, uKeySalt);
+
+                byte[] uWrapKey = ComputeR6Hash(uBytes, uKeySalt, Array.Empty<byte>());
+                UserEncryptedKey = Aes256CbcNoPaddingEncrypt(uWrapKey, new byte[16], _fileKey);
+
+                // Algorithm 9: Compute O (48 bytes) and OE (32 bytes)
+                byte[] oValidationSalt = RandomBytes(8);
+                byte[] oKeySalt = RandomBytes(8);
+                byte[] oHash = ComputeR6Hash(oBytes, oValidationSalt, UserEntry);
+                OwnerEntry = Concat(oHash, oValidationSalt, oKeySalt);
+
+                byte[] oWrapKey = ComputeR6Hash(oBytes, oKeySalt, UserEntry);
+                OwnerEncryptedKey = Aes256CbcNoPaddingEncrypt(oWrapKey, new byte[16], _fileKey);
+
+                // Algorithm 10: Compute Perms (16 bytes, AES-256-ECB)
+                byte[] permsPlain = new byte[16];
+                permsPlain[0] = (byte)(Permissions & 0xFF);
+                permsPlain[1] = (byte)((Permissions >> 8) & 0xFF);
+                permsPlain[2] = (byte)((Permissions >> 16) & 0xFF);
+                permsPlain[3] = (byte)((Permissions >> 24) & 0xFF);
+                permsPlain[4] = 0xFF;
+                permsPlain[5] = 0xFF;
+                permsPlain[6] = 0xFF;
+                permsPlain[7] = 0xFF;
+                permsPlain[8] = (byte)'T'; // EncryptMetadata = true
+                permsPlain[9] = (byte)'a';
+                permsPlain[10] = (byte)'d';
+                permsPlain[11] = (byte)'b';
+                byte[] rand4 = RandomBytes(4);
+                Buffer.BlockCopy(rand4, 0, permsPlain, 12, 4);
+                PermsEntry = Aes256EcbNoPaddingEncrypt(_fileKey, permsPlain);
+            }
+            else
+            {
+                OwnerEntry = ComputeOwnerEntry(effectiveUser, effectiveOwner);
+                _fileKey = ComputeFileKey(effectiveUser, OwnerEntry, Permissions, FileId);
+                UserEntry = ComputeUserEntry(_fileKey, FileId);
+            }
         }
 
         public byte[] EncryptBytes(int objNum, int genNum, byte[] data)
         {
             if (data == null || data.Length == 0) return Array.Empty<byte>();
+            if (Algorithm == PdfEncryptionAlgorithm.Aes256)
+            {
+                // In V=5/R=6 (AESV3), the 32-byte file encryption key is used directly with a random 16-byte IV prepended.
+                byte[] iv = RandomBytes(16);
+                using var aes = Aes.Create();
+                aes.KeySize = 256;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+                aes.Key = _fileKey;
+                aes.IV = iv;
+                using var enc = aes.CreateEncryptor();
+                byte[] cipher = enc.TransformFinalBlock(data, 0, data.Length);
+                byte[] result = new byte[16 + cipher.Length];
+                Buffer.BlockCopy(iv, 0, result, 0, 16);
+                Buffer.BlockCopy(cipher, 0, result, 16, cipher.Length);
+                return result;
+            }
+
             byte[] objKey = DeriveObjectKey(objNum, genNum);
             return Rc4(objKey, data);
         }
@@ -94,6 +169,17 @@ namespace Jxls.Npoi.Pdf.Internal
 
         public string BuildEncryptDictionary()
         {
+            if (Algorithm == PdfEncryptionAlgorithm.Aes256)
+            {
+                return $"<< /Filter /Standard /V 5 /R 6 /Length 256 " +
+                       $"/CF << /StdCF << /AuthEvent /DocOpen /CFM /AESV3 /Length 32 >> >> " +
+                       $"/StmF /StdCF /StrF /StdCF /EncryptMetadata true " +
+                       $"/P {Permissions} " +
+                       $"/O {ToHexString(OwnerEntry)} /U {ToHexString(UserEntry)} " +
+                       $"/OE {ToHexString(OwnerEncryptedKey!)} /UE {ToHexString(UserEncryptedKey!)} " +
+                       $"/Perms {ToHexString(PermsEntry!)} >>";
+            }
+
             return $"<< /Filter /Standard /V 2 /R 3 /Length 128 /P {Permissions} /O {ToHexString(OwnerEntry)} /U {ToHexString(UserEntry)} >>";
         }
 
@@ -107,6 +193,126 @@ namespace Jxls.Npoi.Pdf.Internal
             }
             sb.Append('>');
             return sb.ToString();
+        }
+
+        // ISO 32000-2 Algorithm 2.B (Hardened password hash for R=6)
+        private static byte[] ComputeR6Hash(byte[] password, byte[] salt, byte[] uBytes)
+        {
+            using var sha256 = SHA256.Create();
+            using var sha384 = SHA384.Create();
+            using var sha512 = SHA512.Create();
+
+            byte[] k = sha256.ComputeHash(Concat(password, salt, uBytes));
+            int round = 0;
+            while (true)
+            {
+                byte[] k1Single = Concat(password, k, uBytes);
+                byte[] k1 = new byte[k1Single.Length * 64];
+                for (int i = 0; i < 64; i++)
+                {
+                    Buffer.BlockCopy(k1Single, 0, k1, i * k1Single.Length, k1Single.Length);
+                }
+
+                byte[] aesKey = new byte[16];
+                byte[] aesIv = new byte[16];
+                Buffer.BlockCopy(k, 0, aesKey, 0, 16);
+                Buffer.BlockCopy(k, 16, aesIv, 0, 16);
+
+                byte[] e = Aes128CbcNoPaddingEncrypt(aesKey, aesIv, k1);
+
+                // Compute big-endian integer(e[0..15]) mod 3
+                int mod3 = 0;
+                for (int i = 0; i < 16; i++)
+                {
+                    mod3 = ((mod3 * 256) + e[i]) % 3;
+                }
+
+                k = mod3 switch
+                {
+                    0 => sha256.ComputeHash(e),
+                    1 => sha384.ComputeHash(e),
+                    _ => sha512.ComputeHash(e)
+                };
+
+                round++;
+                if (round >= 64 && e[e.Length - 1] <= round - 32)
+                {
+                    break;
+                }
+            }
+
+            byte[] result = new byte[32];
+            Buffer.BlockCopy(k, 0, result, 0, 32);
+            return result;
+        }
+
+        private static byte[] Aes128CbcNoPaddingEncrypt(byte[] key16, byte[] iv16, byte[] data)
+        {
+            using var aes = Aes.Create();
+            aes.KeySize = 128;
+            aes.Mode = CipherMode.CBC;
+            aes.Padding = PaddingMode.None;
+            aes.Key = key16;
+            aes.IV = iv16;
+            using var enc = aes.CreateEncryptor();
+            return enc.TransformFinalBlock(data, 0, data.Length);
+        }
+
+        private static byte[] Aes256CbcNoPaddingEncrypt(byte[] key32, byte[] iv16, byte[] data)
+        {
+            using var aes = Aes.Create();
+            aes.KeySize = 256;
+            aes.Mode = CipherMode.CBC;
+            aes.Padding = PaddingMode.None;
+            aes.Key = key32;
+            aes.IV = iv16;
+            using var enc = aes.CreateEncryptor();
+            return enc.TransformFinalBlock(data, 0, data.Length);
+        }
+
+        private static byte[] Aes256EcbNoPaddingEncrypt(byte[] key32, byte[] block16)
+        {
+            using var aes = Aes.Create();
+            aes.KeySize = 256;
+            aes.Mode = CipherMode.ECB;
+            aes.Padding = PaddingMode.None;
+            aes.Key = key32;
+            using var enc = aes.CreateEncryptor();
+            return enc.TransformFinalBlock(block16, 0, block16.Length);
+        }
+
+        private static byte[] RandomBytes(int length)
+        {
+            byte[] buf = new byte[length];
+            using var rng = RandomNumberGenerator.Create();
+            rng.GetBytes(buf);
+            return buf;
+        }
+
+        private static byte[] TruncateUtf8(string s, int maxBytes)
+        {
+            byte[] raw = Encoding.UTF8.GetBytes(s ?? string.Empty);
+            if (raw.Length <= maxBytes) return raw;
+            byte[] trunc = new byte[maxBytes];
+            Buffer.BlockCopy(raw, 0, trunc, 0, maxBytes);
+            return trunc;
+        }
+
+        private static byte[] Concat(params byte[][] arrays)
+        {
+            int total = 0;
+            for (int i = 0; i < arrays.Length; i++) total += arrays[i].Length;
+            byte[] result = new byte[total];
+            int pos = 0;
+            for (int i = 0; i < arrays.Length; i++)
+            {
+                if (arrays[i].Length > 0)
+                {
+                    Buffer.BlockCopy(arrays[i], 0, result, pos, arrays[i].Length);
+                    pos += arrays[i].Length;
+                }
+            }
+            return result;
         }
 
         private byte[] DeriveObjectKey(int objNum, int genNum)
@@ -216,7 +422,6 @@ namespace Jxls.Npoi.Pdf.Internal
 
             byte[] result = new byte[32];
             Buffer.BlockCopy(data, 0, result, 0, 16);
-            // Remaining 16 bytes can be arbitrary padding
             Buffer.BlockCopy(PasswordPadding, 0, result, 16, 16);
             return result;
         }

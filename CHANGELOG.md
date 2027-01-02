@@ -5,6 +5,23 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.0.0] - 2027-01-02
+
+### Added
+- **PDF v5 Enterprise Security & Print (`Jxls.Npoi.Pdf`)**:
+  - **PAdES / PKCS#7 Detached Digital Signatures (`PdfDigitalSigner`)**: 100% pure-managed DER ASN.1 CMS `SignedData` signing (`RSA-SHA256` / `ECDSA-SHA256`) embedding `/Type /Sig`, `/Filter /Adobe.PPKLite`, `/SubFilter /adbe.pkcs7.detached`, exact `/ByteRange`, `/Contents`, `/Reason`, `/Location`, `/ContactInfo`, and `/SigFlags 3` via `PdfExportOptions.SigningCertificate`.
+  - **PDF 2.0 AES-256 Encryption (`PdfEncryptionAlgorithm.Aes256`)**: ISO 32000-2 Standard Security Handler (`V=5`, `R=6`, Algorithm 2.B SHA-256/384/512 + AES-256-CBC, `/CFM /AESV3`, `/O`, `/U`, `/OE`, `/UE`, `/Perms`), preserving RC4-128 backward compatibility.
+  - **Fit-to-M×N Page Scaling & Horizontal Tiling**: `PdfExportOptions.FitToWidth` and `FitToHeight` with uniform scaling, multi-column band tiling, and `sheet.RepeatingColumns` support.
+  - **Vector Shapes & Conditional Formatting DataBars**: Renders DrawingML `XSSFSimpleShape` (`jx:shape`) and `IDataBarFormatting` (`jx:format`) natively as PDF vectors (`IncludeShapes`, `IncludeDataBars`).
+- **PDF/UA-1 Accessibility Tagging (`PdfUaTagWriter`, `PdfExportOptions.EnablePdfUa`)**:
+  - Emits ISO 14289-1 `/MarkInfo << /Marked true >>`, `/Lang`, `/ViewerPreferences << /DisplayDocTitle true >>`, `/StructTreeRoot` (`Document -> Table -> TR -> TH/TD`, `Figure` with `/Alt`), marked content sequences (`BDC`/`EMC`), and `pdfuaid:part=1` XMP metadata.
+- **Pure-Managed Spreadsheet-to-PNG Rasterizer (`NpoiPngRasterizer`, `PureManagedPngEncoder`, `BitmapFont5x7`, `.BuildAndFillToPng()`, `jxls render`)**:
+  - Zero-native-dependency RGBA PNG rasterizer (no SkiaSharp, no `System.Drawing`, no `libgdiplus`) rendering worksheet cells, fills, borders, gridlines, merged regions, aligned text, and DataBars across Windows, Linux, macOS, and Docker.
+  - Integrated into `JxlsPdfBuilderExtensions.BuildAndFillToPng(...)` and `jxls render <in.xlsx> --out <out.png> [--sheet Name] [--scale 1.0]`.
+- **Interactive Form Controls (`jx:formControl`) & Fillable AcroForm PDF (`FormControlCommand`, `FormControlPreWriteAction`, `PdfAcroFormWriter`)**:
+  - `jx:formControl(type="dropdown|checkbox|radio|spin|scroll|textbox|button" ...)` emits native OOXML `/xl/ctrlProps/ctrlPropN.xml` control properties + Excel list validations, registered in `JxlsNpoiTemplateFillerBuilder` and `JxlsTemplateValidator`.
+  - `PdfExportOptions.EnableAcroForm = true` generates interactive PDF `/AcroForm` widget annotations (`/FT /Ch`, `/FT /Btn`, `/FT /Tx` with `/Opt`, `/NeedAppearances true`).
+
 ## [7.2.0] - 2027-01-02
 
 ### Added

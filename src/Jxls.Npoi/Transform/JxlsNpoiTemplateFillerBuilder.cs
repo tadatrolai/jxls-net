@@ -38,9 +38,11 @@ namespace Jxls.Transform.Npoi
             WithCommand(ThreadedCommentCommand.CommandName, typeof(ThreadedCommentCommand));
             WithCommand(TableCommand.CommandName, typeof(TableCommand));
             WithCommand(SlicerCommand.CommandName, typeof(SlicerCommand));
+            WithCommand(FormControlCommand.CommandName, typeof(FormControlCommand));
             WithPreWriteAction(new SparklinePreWriteAction());
             WithPreWriteAction(new TablePreWriteAction());
             WithPreWriteAction(new SlicerPreWriteAction());
+            WithPreWriteAction(new FormControlPreWriteAction());
             WithPreWriteAction(new ChartPreWriteAction());
             WithPreWriteAction(new FormatPreWriteAction());
             WithPreWriteAction(new PivotPreWriteAction());

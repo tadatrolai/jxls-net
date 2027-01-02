@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography.X509Certificates;
 
 namespace Jxls.Npoi.Pdf
 {
@@ -25,10 +27,21 @@ namespace Jxls.Npoi.Pdf
     /// </summary>
     public enum PdfCompliance
     {
-        /// <summary>Standard PDF 1.4 output.</summary>
+        /// <summary>Standard PDF output.</summary>
         Standard,
         /// <summary>ISO 19005-2 archival PDF/A-2b with XMP metadata, sRGB OutputIntent ICC profile, and File ID.</summary>
         PdfA2b
+    }
+
+    /// <summary>
+    /// PDF Standard Security Handler encryption algorithm.
+    /// </summary>
+    public enum PdfEncryptionAlgorithm
+    {
+        /// <summary>RC4-128 (ISO 32000-1 V=2, R=3). Broadest legacy compatibility.</summary>
+        Rc4_128,
+        /// <summary>AES-256 (ISO 32000-2 V=5, R=6, SHA-256/384/512 + AES-256-CBC). Recommended for modern enterprise security.</summary>
+        Aes256
     }
 
     /// <summary>
@@ -65,9 +78,21 @@ namespace Jxls.Npoi.Pdf
 
         /// <summary>
         /// Scales column widths proportionally so all populated columns fit within the printable page width.
-        /// Defaults to <c>true</c>.
+        /// Defaults to <c>true</c>. Ignored when <see cref="FitToWidth"/> is explicitly set.
         /// </summary>
         public bool FitColumnsToPageWidth { get; set; } = true;
+
+        /// <summary>
+        /// Optional horizontal page count target (Fit-to-M-pages wide, e.g. <c>1</c> or <c>2</c>).
+        /// When set (&gt; 0), overrides <see cref="FitColumnsToPageWidth"/> and tiles wide sheets across M horizontal pages.
+        /// </summary>
+        public int? FitToWidth { get; set; }
+
+        /// <summary>
+        /// Optional vertical page count target (Fit-to-N-pages tall, e.g. <c>1</c> or <c>2</c>).
+        /// When set (&gt; 0), scales row heights and fonts uniformly so the sheet fits within N vertical pages.
+        /// </summary>
+        public int? FitToHeight { get; set; }
 
         /// <summary>Draws light gray gridlines around cells without explicit borders. Defaults to <c>false</c>.</summary>
         public bool ShowGridlines { get; set; } = false;
@@ -140,6 +165,18 @@ namespace Jxls.Npoi.Pdf
         public bool IncludeSparklines { get; set; } = true;
 
         /// <summary>
+        /// Renders DrawingML shapes (<c>jx:shape</c> / <see cref="NPOI.XSSF.UserModel.XSSFSimpleShape"/>) as PDF vectors.
+        /// Defaults to <c>true</c>.
+        /// </summary>
+        public bool IncludeShapes { get; set; } = true;
+
+        /// <summary>
+        /// Renders Conditional Formatting DataBars (<c>jx:format</c> / <see cref="NPOI.SS.UserModel.IDataBarFormatting"/>) inside numeric cells.
+        /// Defaults to <c>true</c>.
+        /// </summary>
+        public bool IncludeDataBars { get; set; } = true;
+
+        /// <summary>
         /// Optional PDF Document Title metadata (<c>/Info /Title</c>). When <c>null</c>, auto-populated from
         /// workbook CoreProperties (<c>Title</c>) if available.
         /// </summary>
@@ -170,7 +207,7 @@ namespace Jxls.Npoi.Pdf
         public PdfCompliance Compliance { get; set; } = PdfCompliance.Standard;
 
         /// <summary>
-        /// Optional user (open) password to encrypt the PDF using RC4-128 (Standard Security Handler V=2, R=3).
+        /// Optional user (open) password to encrypt the PDF.
         /// Cannot be combined with <see cref="PdfCompliance.PdfA2b"/>.
         /// </summary>
         public string? UserPassword { get; set; }
@@ -180,6 +217,13 @@ namespace Jxls.Npoi.Pdf
         /// </summary>
         public string? OwnerPassword { get; set; }
 
+        /// <summary>
+        /// Encryption algorithm used when <see cref="UserPassword"/> or <see cref="OwnerPassword"/> is specified.
+        /// Defaults to <see cref="PdfEncryptionAlgorithm.Rc4_128"/> for backward compatibility; set to
+        /// <see cref="PdfEncryptionAlgorithm.Aes256"/> for PDF 2.0 AES-256 (V=5, R=6).
+        /// </summary>
+        public PdfEncryptionAlgorithm EncryptionAlgorithm { get; set; } = PdfEncryptionAlgorithm.Rc4_128;
+
         /// <summary>Allows printing when PDF encryption is enabled. Defaults to <c>true</c>.</summary>
         public bool AllowPrint { get; set; } = true;
 
@@ -188,6 +232,44 @@ namespace Jxls.Npoi.Pdf
 
         /// <summary>Allows document modification when PDF encryption is enabled. Defaults to <c>true</c>.</summary>
         public bool AllowModify { get; set; } = true;
+
+        /// <summary>
+        /// Optional X.509 certificate with private key (RSA or ECDSA) used to apply a PAdES/PKCS#7 detached digital signature
+        /// (<c>/SubFilter /adbe.pkcs7.detached</c> + <c>/ByteRange</c> + <c>/Contents</c>) to the exported PDF.
+        /// </summary>
+        public X509Certificate2? SigningCertificate { get; set; }
+
+        /// <summary>Optional reason recorded in the PDF digital signature dictionary (<c>/Reason</c>).</summary>
+        public string? SignatureReason { get; set; }
+
+        /// <summary>Optional signing location recorded in the PDF digital signature dictionary (<c>/Location</c>).</summary>
+        public string? SignatureLocation { get; set; }
+
+        /// <summary>Optional contact information recorded in the PDF digital signature dictionary (<c>/ContactInfo</c>).</summary>
+        public string? SignatureContactInfo { get; set; }
+
+        /// <summary>Optional signer display name (<c>/Name</c>). Defaults to the certificate subject CN.</summary>
+        public string? SignatureSignerName { get; set; }
+
+        /// <summary>
+        /// Emits ISO 14289-1 (PDF/UA-1) accessibility tagging: <c>/StructTreeRoot</c>, <c>/MarkInfo &lt;&lt;/Marked true&gt;&gt;</c>,
+        /// <c>/Lang</c>, <c>Table/TR/TH/TD</c> and <c>Figure</c> with <c>/Alt</c> text, plus <c>pdfuaid:part=1</c> XMP metadata.
+        /// Defaults to <c>false</c>.
+        /// </summary>
+        public bool EnablePdfUa { get; set; } = false;
+
+        /// <summary>
+        /// BCP-47 document language tag emitted in <c>/Catalog /Lang</c> when <see cref="EnablePdfUa"/> is enabled.
+        /// Defaults to <c>"en-US"</c>.
+        /// </summary>
+        public string DocumentLanguage { get; set; } = "en-US";
+
+        /// <summary>
+        /// Emits interactive PDF AcroForm widgets (<c>/AcroForm</c> + <c>/Subtype /Widget</c> for <c>/FT /Tx</c>,
+        /// <c>/FT /Btn</c>, and <c>/FT /Ch</c>) for Excel form controls (<c>jx:formControl</c>), checkboxes, and list validations.
+        /// Defaults to <c>false</c>.
+        /// </summary>
+        public bool EnableAcroForm { get; set; } = false;
 
         /// <summary>Renders native Excel charts (<c>jx:chart</c> / <c>XSSFChart</c>) as crisp vector PDF charts. Defaults to <c>true</c>.</summary>
         public bool IncludeCharts { get; set; } = true;

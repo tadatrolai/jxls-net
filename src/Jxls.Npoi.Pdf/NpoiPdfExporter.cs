@@ -84,7 +84,14 @@ namespace Jxls.Npoi.Pdf
             TrueTypeFontData? unicodeFont = ResolveUnicodeFont(options);
             var writer = new PdfDocumentWriter(options.CompressStreams, unicodeFont, forceUnicodeForAscii: explicitCustomFont)
             {
-                Compliance = options.Compliance
+                Compliance = options.Compliance,
+                EnablePdfUa = options.EnablePdfUa,
+                DocumentLanguage = options.DocumentLanguage,
+                SigningCertificate = options.SigningCertificate,
+                SignatureReason = options.SignatureReason,
+                SignatureLocation = options.SignatureLocation,
+                SignatureContactInfo = options.SignatureContactInfo,
+                SignatureSignerName = options.SignatureSignerName
             };
             if (hasPassword)
             {
@@ -94,7 +101,8 @@ namespace Jxls.Npoi.Pdf
                     options.AllowPrint,
                     options.AllowCopy,
                     options.AllowModify,
-                    Guid.NewGuid().ToByteArray());
+                    Guid.NewGuid().ToByteArray(),
+                    options.EncryptionAlgorithm);
             }
             PopulateMetadata(workbook, writer, options);
 
@@ -362,8 +370,32 @@ namespace Jxls.Npoi.Pdf
                 totalColW += colWidths[c];
             }
 
+            // Estimate total unscaled sheet height for FitToHeight calculation
+            float totalRawRowH = 0f;
+            for (int r = firstRow; r <= lastRow; r++)
+            {
+                var row = sheet.GetRow(r);
+                float pt = row != null && row.HeightInPoints > 0
+                    ? row.HeightInPoints
+                    : (sheet.DefaultRowHeightInPoints > 0 ? sheet.DefaultRowHeightInPoints : 15f);
+                totalRawRowH += Math.Max(10f, pt);
+            }
+
             float scale = 1f;
-            if (options.FitColumnsToPageWidth && totalColW > printableW && totalColW > 0f)
+            int fitW = options.FitToWidth.HasValue && options.FitToWidth.Value > 0 ? options.FitToWidth.Value : 0;
+            int fitH = options.FitToHeight.HasValue && options.FitToHeight.Value > 0 ? options.FitToHeight.Value : 0;
+
+            if (fitW > 0 || fitH > 0)
+            {
+                float scaleX = fitW > 0 && totalColW > 0f ? Math.Min(1f, (fitW * printableW) / totalColW) : 1f;
+                float scaleY = fitH > 0 && totalRawRowH > 0f ? Math.Min(1f, (fitH * printableH) / totalRawRowH) : 1f;
+                scale = Math.Max(0.25f, Math.Min(scaleX, scaleY));
+                for (int c = 0; c < maxCol; c++)
+                {
+                    colWidths[c] *= scale;
+                }
+            }
+            else if (options.FitColumnsToPageWidth && totalColW > printableW && totalColW > 0f)
             {
                 scale = printableW / totalColW;
                 for (int c = 0; c < maxCol; c++)
@@ -372,12 +404,34 @@ namespace Jxls.Npoi.Pdf
                 }
             }
 
+            // Partition columns into horizontal bands when total scaled width exceeds printableW
+            int repeatColFirst = -1;
+            int repeatColLast = -1;
+            var repeatingCols = sheet.RepeatingColumns;
+            if (repeatingCols != null && repeatingCols.FirstColumn >= 0 && repeatingCols.LastColumn >= repeatingCols.FirstColumn)
+            {
+                repeatColFirst = repeatingCols.FirstColumn;
+                repeatColLast = Math.Min(repeatingCols.LastColumn, maxCol - 1);
+            }
+
+            var colBands = BuildColumnBands(colWidths, maxCol, printableW, repeatColFirst, repeatColLast, fitW);
+
             var colX = new float[maxCol + 1];
             colX[0] = options.MarginLeftPt;
             for (int c = 0; c < maxCol; c++)
             {
                 colX[c + 1] = colX[c] + colWidths[c];
             }
+
+            // Precompute Conditional Formatting DataBars lookup (row, col) -> (fraction 0..1, r, g, b)
+            var dataBars = options.IncludeDataBars
+                ? ExtractDataBars(sheet)
+                : new Dictionary<(int Row, int Col), (float Fraction, float R, float G, float B)>();
+
+            // Precompute AcroForm field definitions (row, col) -> PdfFormWidgetAnnotation template
+            var formFields = options.EnableAcroForm
+                ? ExtractFormControlsForAcroForm(sheet)
+                : new Dictionary<(int Row, int Col), PdfFormWidgetAnnotation>();
 
             // Row breaks & repeating header rows
             var rowBreaks = new HashSet<int>();
@@ -404,164 +458,262 @@ namespace Jxls.Npoi.Pdf
                 float pt = row != null && row.HeightInPoints > 0
                     ? row.HeightInPoints
                     : (sheet.DefaultRowHeightInPoints > 0 ? sheet.DefaultRowHeightInPoints : 15f);
-                return Math.Max(10f, pt * Math.Min(1f, Math.Max(0.75f, scale)));
+                float rowScale = fitH > 0 ? scale : Math.Min(1f, Math.Max(0.75f, scale));
+                return Math.Max(8f, pt * rowScale);
             }
 
-            PdfPage currentPage = writer.AddPage(pageW, pageH);
-            float cursorY = options.MarginTopPt;
-            float maxY = options.MarginTopPt + printableH;
+            PdfUaStructureCollector.StructTable? uaTable = options.EnablePdfUa
+                ? writer.UaStructure.BeginTable(sheet.SheetName)
+                : null;
 
-            void RenderRowOnPage(PdfPage page, int r, float yTop, float rowH)
+            // Track primary-band row placements for images/sparklines/charts/shapes
+            var rowPlacements = new Dictionary<int, (PdfPage Page, int PageIndex, float YTop, float RowH)>();
+            PdfPage lastPage = null!;
+            float lastCursorY = options.MarginTopPt;
+
+            for (int bandIdx = 0; bandIdx < colBands.Count; bandIdx++)
             {
-                var row = sheet.GetRow(r);
-                for (int c = 0; c < maxCol; c++)
+                var bandCols = colBands[bandIdx];
+                var bandColX = new float[bandCols.Count + 1];
+                bandColX[0] = options.MarginLeftPt;
+                for (int i = 0; i < bandCols.Count; i++)
                 {
-                    if (mergedCovered.Contains((r, c)))
-                    {
-                        continue;
-                    }
+                    bandColX[i + 1] = bandColX[i] + colWidths[bandCols[i]];
+                }
 
-                    float cellX = colX[c];
-                    float cellW = colWidths[c];
-                    float cellH = rowH;
+                PdfPage currentPage = writer.AddPage(pageW, pageH);
+                int currentPageIndex = writer.PageCount - 1;
+                float cursorY = options.MarginTopPt;
+                float maxY = options.MarginTopPt + printableH;
 
-                    if (mergedOrigins.TryGetValue((r, c), out var region))
+                void RenderRowOnPage(PdfPage page, int pageIndex, int r, float yTop, float rowH, bool isHeaderRow)
+                {
+                    var row = sheet.GetRow(r);
+                    PdfUaStructureCollector.StructRow? uaRow = uaTable != null && bandIdx == 0
+                        ? writer.UaStructure.BeginRow(uaTable)
+                        : null;
+
+                    for (int ci = 0; ci < bandCols.Count; ci++)
                     {
-                        int endCol = Math.Min(region.LastColumn, maxCol - 1);
-                        cellW = colX[endCol + 1] - cellX;
-                        float mergedH = 0f;
-                        for (int mr = region.FirstRow; mr <= Math.Min(region.LastRow, lastRow); mr++)
+                        int c = bandCols[ci];
+                        if (mergedCovered.Contains((r, c)))
                         {
-                            mergedH += GetRowHeightPt(mr);
+                            continue;
                         }
-                        if (mergedH > 0f) cellH = mergedH;
-                    }
 
-                    var cell = row?.GetCell(c);
-                    var style = cell?.CellStyle;
+                        float cellX = bandColX[ci];
+                        float cellW = colWidths[c];
+                        float cellH = rowH;
 
-                    // 1. Background fill
-                    if (style != null && style.FillPattern == FillPattern.SolidForeground)
-                    {
-                        if (TryGetFillColor(workbook, style, out float br, out float bg, out float bb))
+                        if (mergedOrigins.TryGetValue((r, c), out var region))
                         {
-                            page.FillRect(cellX, yTop, cellW, cellH, br, bg, bb);
-                        }
-                    }
-
-                    // 2. Borders or subtle gridlines
-                    DrawCellBorders(page, style, cellX, yTop, cellW, cellH, options.ShowGridlines);
-
-                    // 3. Cell text
-                    if (cell != null)
-                    {
-                        string text = FormatCellText(cell, formatter);
-                        if (!string.IsNullOrEmpty(text))
-                        {
-                            var font = style != null ? workbook.GetFontAt(style.FontIndex) : null;
-                            bool isBold = font?.IsBold ?? false;
-                            bool isItalic = font?.IsItalic ?? false;
-
-                            float rawFontSize = font != null && font.FontHeightInPoints > 0
-                                ? (float)font.FontHeightInPoints
-                                : options.DefaultFontSizePt;
-                            float fontSize = Math.Max(5.5f, rawFontSize * Math.Min(1f, Math.Max(0.72f, scale)));
-
-                            GetFontColor(workbook, font, out float fr, out float fg, out float fb);
-
-                            float padX = 2.5f;
-                            float textW = page.MeasureTextWidth(text, fontSize, isBold);
-                            var align = ResolveHorizontalAlignment(cell, style);
-                            float textX = align switch
+                            float mergedW = 0f;
+                            for (int mc = region.FirstColumn; mc <= Math.Min(region.LastColumn, maxCol - 1); mc++)
                             {
-                                HorizontalAlignment.Right => Math.Max(cellX + padX, cellX + cellW - padX - textW),
-                                HorizontalAlignment.Center => Math.Max(cellX + padX, cellX + ((cellW - textW) / 2f)),
-                                _ => cellX + padX
-                            };
-
-                            float baselineY = yTop + ((cellH + (fontSize * 0.72f)) / 2f);
-                            page.DrawText(text, textX, baselineY, isBold, isItalic, fontSize, fr, fg, fb, cellX, yTop, cellW, cellH);
-                        }
-
-                        // 4. Clickable PDF Hyperlink annotation
-                        if (options.IncludeHyperlinks && cell.Hyperlink != null && !string.IsNullOrWhiteSpace(cell.Hyperlink.Address))
-                        {
-                            var hl = cell.Hyperlink;
-                            string addr = hl.Address.Trim();
-                            if (hl.Type == HyperlinkType.Url)
-                            {
-                                page.AddExternalLink(cellX, yTop, cellW, cellH, addr);
+                                mergedW += colWidths[mc];
                             }
-                            else if (hl.Type == HyperlinkType.Email)
+                            if (mergedW > 0f) cellW = Math.Min(mergedW, (options.MarginLeftPt + printableW) - cellX);
+
+                            float mergedH = 0f;
+                            for (int mr = region.FirstRow; mr <= Math.Min(region.LastRow, lastRow); mr++)
                             {
-                                string mailUri = addr.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? addr : "mailto:" + addr;
-                                page.AddExternalLink(cellX, yTop, cellW, cellH, mailUri);
+                                mergedH += GetRowHeightPt(mr);
                             }
-                            else if (hl.Type == HyperlinkType.Document)
+                            if (mergedH > 0f) cellH = mergedH;
+                        }
+
+                        var cell = row?.GetCell(c);
+                        var style = cell?.CellStyle;
+
+                        int mcid = -1;
+                        if (uaRow != null)
+                        {
+                            mcid = page.BeginMarkedContent(isHeaderRow ? "TH" : "TD");
+                            writer.UaStructure.AddCell(uaRow, isHeaderRow, pageIndex, mcid);
+                        }
+
+                        // 1. Background fill
+                        if (style != null && style.FillPattern == FillPattern.SolidForeground)
+                        {
+                            if (TryGetFillColor(workbook, style, out float br, out float bg, out float bb))
                             {
-                                int bang = addr.IndexOf('!');
-                                string targetSheet = bang > 0 ? addr.Substring(0, bang).Trim().Trim('\'') : addr.Trim('\'');
-                                if (!string.IsNullOrWhiteSpace(targetSheet))
+                                page.FillRect(cellX, yTop, cellW, cellH, br, bg, bb);
+                            }
+                        }
+
+                        // 1b. Conditional Formatting DataBar
+                        if (dataBars.TryGetValue((r, c), out var db) && db.Fraction > 0f)
+                        {
+                            float barPad = 1.5f;
+                            float barW = Math.Max(1.5f, (cellW - (barPad * 2f)) * db.Fraction);
+                            float barH = Math.Max(2f, cellH - (barPad * 2f));
+                            page.FillRect(cellX + barPad, yTop + barPad, barW, barH, db.R, db.G, db.B);
+                        }
+
+                        // 2. Borders or subtle gridlines
+                        DrawCellBorders(page, style, cellX, yTop, cellW, cellH, options.ShowGridlines);
+
+                        // 3. Cell text
+                        if (cell != null)
+                        {
+                            string text = FormatCellText(cell, formatter);
+                            if (!string.IsNullOrEmpty(text))
+                            {
+                                var font = style != null ? workbook.GetFontAt(style.FontIndex) : null;
+                                bool isBold = font?.IsBold ?? false;
+                                bool isItalic = font?.IsItalic ?? false;
+
+                                float rawFontSize = font != null && font.FontHeightInPoints > 0
+                                    ? (float)font.FontHeightInPoints
+                                    : options.DefaultFontSizePt;
+                                float fontSize = Math.Max(5.5f, rawFontSize * Math.Min(1f, Math.Max(0.72f, scale)));
+
+                                GetFontColor(workbook, font, out float fr, out float fg, out float fb);
+
+                                float padX = 2.5f;
+                                float textW = page.MeasureTextWidth(text, fontSize, isBold);
+                                var align = ResolveHorizontalAlignment(cell, style);
+                                float textX = align switch
                                 {
-                                    page.AddInternalLink(cellX, yTop, cellW, cellH, targetSheet);
+                                    HorizontalAlignment.Right => Math.Max(cellX + padX, cellX + cellW - padX - textW),
+                                    HorizontalAlignment.Center => Math.Max(cellX + padX, cellX + ((cellW - textW) / 2f)),
+                                    _ => cellX + padX
+                                };
+
+                                float baselineY = yTop + ((cellH + (fontSize * 0.72f)) / 2f);
+                                page.DrawText(text, textX, baselineY, isBold, isItalic, fontSize, fr, fg, fb, cellX, yTop, cellW, cellH);
+                            }
+
+                            // 4. Clickable PDF Hyperlink annotation
+                            if (options.IncludeHyperlinks && cell.Hyperlink != null && !string.IsNullOrWhiteSpace(cell.Hyperlink.Address))
+                            {
+                                var hl = cell.Hyperlink;
+                                string addr = hl.Address.Trim();
+                                if (hl.Type == HyperlinkType.Url)
+                                {
+                                    page.AddExternalLink(cellX, yTop, cellW, cellH, addr);
+                                }
+                                else if (hl.Type == HyperlinkType.Email)
+                                {
+                                    string mailUri = addr.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? addr : "mailto:" + addr;
+                                    page.AddExternalLink(cellX, yTop, cellW, cellH, mailUri);
+                                }
+                                else if (hl.Type == HyperlinkType.Document)
+                                {
+                                    int bang = addr.IndexOf('!');
+                                    string targetSheet = bang > 0 ? addr.Substring(0, bang).Trim().Trim('\'') : addr.Trim('\'');
+                                    if (!string.IsNullOrWhiteSpace(targetSheet))
+                                    {
+                                        page.AddInternalLink(cellX, yTop, cellW, cellH, targetSheet);
+                                    }
                                 }
                             }
                         }
+
+                        // 5. AcroForm Widget Annotation (if enabled and cell has a form control / dropdown / checkbox)
+                        if (options.EnableAcroForm && formFields.TryGetValue((r, c), out var tmplWidget))
+                        {
+                            var placed = new PdfFormWidgetAnnotation
+                            {
+                                FieldType = tmplWidget.FieldType,
+                                Name = tmplWidget.Name,
+                                X = cellX + 1f,
+                                YTop = yTop + 1f,
+                                Width = Math.Max(8f, cellW - 2f),
+                                Height = Math.Max(8f, cellH - 2f),
+                                Value = tmplWidget.Value ?? (cell != null ? FormatCellText(cell, formatter) : null),
+                                IsChecked = tmplWidget.IsChecked
+                            };
+                            placed.Options.AddRange(tmplWidget.Options);
+                            page.AddFormWidget(placed);
+                        }
+
+                        if (mcid >= 0)
+                        {
+                            page.EndMarkedContent();
+                        }
                     }
                 }
-            }
 
-            void StartNewPageWithRepeatingHeaders()
-            {
-                currentPage = writer.AddPage(pageW, pageH);
-                cursorY = options.MarginTopPt;
-                if (repeatFirst >= 0 && repeatLast >= repeatFirst)
+                void StartNewPageWithRepeatingHeaders()
                 {
-                    for (int rr = repeatFirst; rr <= repeatLast; rr++)
+                    currentPage = writer.AddPage(pageW, pageH);
+                    currentPageIndex = writer.PageCount - 1;
+                    cursorY = options.MarginTopPt;
+                    if (repeatFirst >= 0 && repeatLast >= repeatFirst)
                     {
-                        float rh = GetRowHeightPt(rr);
-                        RenderRowOnPage(currentPage, rr, cursorY, rh);
-                        cursorY += rh;
+                        for (int rr = repeatFirst; rr <= repeatLast; rr++)
+                        {
+                            float rh = GetRowHeightPt(rr);
+                            RenderRowOnPage(currentPage, currentPageIndex, rr, cursorY, rh, isHeaderRow: true);
+                            cursorY += rh;
+                        }
                     }
                 }
+
+                for (int r = firstRow; r <= lastRow; r++)
+                {
+                    float rowH = GetRowHeightPt(r);
+                    if (cursorY + rowH > maxY && cursorY > options.MarginTopPt)
+                    {
+                        StartNewPageWithRepeatingHeaders();
+                    }
+
+                    bool isHeader = r == firstRow || (repeatFirst >= 0 && r >= repeatFirst && r <= repeatLast);
+                    RenderRowOnPage(currentPage, currentPageIndex, r, cursorY, rowH, isHeader);
+                    if (bandIdx == 0)
+                    {
+                        rowPlacements[r] = (currentPage, currentPageIndex, cursorY, rowH);
+                    }
+                    cursorY += rowH;
+
+                    if (rowBreaks.Contains(r) && r < lastRow)
+                    {
+                        StartNewPageWithRepeatingHeaders();
+                    }
+                }
+
+                lastPage = currentPage;
+                lastCursorY = cursorY;
             }
 
-            // Track row -> (PdfPage, yTop, rowH) so anchored images can be placed on the exact page
-            var rowPlacements = new Dictionary<int, (PdfPage Page, float YTop, float RowH)>();
-
-            for (int r = firstRow; r <= lastRow; r++)
+            // Convert rowPlacements for existing helper signatures
+            var simplePlacements = new Dictionary<int, (PdfPage Page, float YTop, float RowH)>(rowPlacements.Count);
+            foreach (var kv in rowPlacements)
             {
-                float rowH = GetRowHeightPt(r);
-                if (cursorY + rowH > maxY && cursorY > options.MarginTopPt)
-                {
-                    StartNewPageWithRepeatingHeaders();
-                }
-
-                RenderRowOnPage(currentPage, r, cursorY, rowH);
-                rowPlacements[r] = (currentPage, cursorY, rowH);
-                cursorY += rowH;
-
-                if (rowBreaks.Contains(r) && r < lastRow)
-                {
-                    StartNewPageWithRepeatingHeaders();
-                }
+                simplePlacements[kv.Key] = (kv.Value.Page, kv.Value.YTop, kv.Value.RowH);
             }
 
             if (options.IncludeImages)
             {
-                RenderSheetImages(sheet, writer, colX, colWidths, maxCol, rowPlacements, lastRow);
+                RenderSheetImages(sheet, writer, colX, colWidths, maxCol, rowPlacements, lastRow, options.EnablePdfUa);
             }
 
             if (options.IncludeSparklines)
             {
-                RenderSheetSparklines(workbook, sheet, colX, colWidths, maxCol, rowPlacements);
+                RenderSheetSparklines(workbook, sheet, colX, colWidths, maxCol, simplePlacements);
             }
 
-            if (options.IncludeCharts)
+            if (options.IncludeShapes)
             {
+                RenderSheetShapes(sheet, colX, colWidths, maxCol, rowPlacements, lastRow, options.EnablePdfUa, writer);
+            }
+
+            if (options.IncludeCharts && lastPage != null)
+            {
+                int figMcid = -1;
+                if (options.EnablePdfUa)
+                {
+                    figMcid = lastPage.BeginMarkedContent("Figure");
+                    writer.UaStructure.AddFigure(writer.PageCount - 1, figMcid, $"Chart on sheet {sheet.SheetName}");
+                }
                 PdfChartRenderer.RenderSheetCharts(
-                    workbook, sheet, colX, maxCol, rowPlacements, lastRow,
-                    currentPage, options.MarginLeftPt, printableW, cursorY + 8f);
+                    workbook, sheet, colX, maxCol, simplePlacements, lastRow,
+                    lastPage, options.MarginLeftPt, printableW, lastCursorY + 8f);
+                if (figMcid >= 0)
+                {
+                    lastPage.EndMarkedContent();
+                }
             }
         }
 
@@ -815,8 +967,9 @@ namespace Jxls.Npoi.Pdf
             float[] colX,
             float[] colWidths,
             int maxCol,
-            Dictionary<int, (PdfPage Page, float YTop, float RowH)> rowPlacements,
-            int lastRow)
+            Dictionary<int, (PdfPage Page, int PageIndex, float YTop, float RowH)> rowPlacements,
+            int lastRow,
+            bool enablePdfUa)
         {
             var pictures = ExtractSheetPictures(sheet);
             if (pictures.Count == 0)
@@ -824,8 +977,10 @@ namespace Jxls.Npoi.Pdf
                 return;
             }
 
+            int imgIdx = 0;
             foreach (var pic in pictures)
             {
+                imgIdx++;
                 var pdfImg = PdfImageEncoder.TryEncode(pic.Data);
                 if (pdfImg == null)
                 {
@@ -835,7 +990,6 @@ namespace Jxls.Npoi.Pdf
                 int r1 = Math.Max(0, pic.Row1);
                 if (!rowPlacements.TryGetValue(r1, out var startPlacement))
                 {
-                    // Fallback to closest rendered row if image is anchored outside populated rows
                     if (!rowPlacements.TryGetValue(Math.Min(r1, lastRow), out startPlacement))
                     {
                         continue;
@@ -862,7 +1016,6 @@ namespace Jxls.Npoi.Pdf
                     }
                 }
 
-                // Preserve aspect ratio within the anchor bounding box
                 if (pdfImg.Width > 0 && pdfImg.Height > 0)
                 {
                     float aspect = (float)pdfImg.Width / pdfImg.Height;
@@ -878,7 +1031,451 @@ namespace Jxls.Npoi.Pdf
                 }
 
                 string imgKey = writer.RegisterImage(pdfImg);
+                int figMcid = -1;
+                if (enablePdfUa)
+                {
+                    figMcid = startPlacement.Page.BeginMarkedContent("Figure");
+                    writer.UaStructure.AddFigure(startPlacement.PageIndex, figMcid, $"Image {imgIdx} on {sheet.SheetName}");
+                }
                 startPlacement.Page.DrawImage(imgKey, imgX, imgY, imgW, imgH);
+                if (figMcid >= 0)
+                {
+                    startPlacement.Page.EndMarkedContent();
+                }
+            }
+        }
+
+        private static List<List<int>> BuildColumnBands(
+            float[] colWidths,
+            int maxCol,
+            float printableW,
+            int repeatColFirst,
+            int repeatColLast,
+            int fitToWidth)
+        {
+            var bands = new List<List<int>>();
+            float totalW = 0f;
+            for (int c = 0; c < maxCol; c++) totalW += colWidths[c];
+
+            if (totalW <= printableW + 1f || fitToWidth == 1)
+            {
+                var single = new List<int>(maxCol);
+                for (int c = 0; c < maxCol; c++) single.Add(c);
+                bands.Add(single);
+                return bands;
+            }
+
+            int col = 0;
+            while (col < maxCol)
+            {
+                var band = new List<int>();
+                float usedW = 0f;
+
+                // Prepend repeating columns on subsequent horizontal bands
+                if (bands.Count > 0 && repeatColFirst >= 0 && repeatColLast >= repeatColFirst)
+                {
+                    for (int rc = repeatColFirst; rc <= repeatColLast && rc < col; rc++)
+                    {
+                        band.Add(rc);
+                        usedW += colWidths[rc];
+                    }
+                }
+
+                while (col < maxCol)
+                {
+                    if (band.Count > 0 && usedW + colWidths[col] > printableW + 0.5f)
+                    {
+                        break;
+                    }
+                    band.Add(col);
+                    usedW += colWidths[col];
+                    col++;
+                }
+
+                if (band.Count == 0 && col < maxCol)
+                {
+                    band.Add(col++);
+                }
+                bands.Add(band);
+            }
+
+            return bands;
+        }
+
+        private static Dictionary<(int Row, int Col), (float Fraction, float R, float G, float B)> ExtractDataBars(ISheet sheet)
+        {
+            var result = new Dictionary<(int Row, int Col), (float Fraction, float R, float G, float B)>();
+            try
+            {
+                var scf = sheet.SheetConditionalFormatting;
+                if (scf == null) return result;
+
+                for (int i = 0; i < scf.NumConditionalFormattings; i++)
+                {
+                    var cf = scf.GetConditionalFormattingAt(i);
+                    if (cf == null) continue;
+                    var ranges = cf.GetFormattingRanges();
+                    if (ranges == null || ranges.Length == 0) continue;
+
+                    for (int ri = 0; ri < cf.NumberOfRules; ri++)
+                    {
+                        var rule = cf.GetRule(ri);
+                        var db = rule?.DataBarFormatting;
+                        if (db == null) continue;
+
+                        float dr = 0.39f, dg = 0.55f, dbCol = 0.78f; // Default Excel blue DataBar (#638EC6)
+                        if (db.Color is XSSFColor xc && xc.RGB != null && xc.RGB.Length >= 3)
+                        {
+                            int off = xc.RGB.Length == 4 ? 1 : 0;
+                            dr = xc.RGB[off] / 255f;
+                            dg = xc.RGB[off + 1] / 255f;
+                            dbCol = xc.RGB[off + 2] / 255f;
+                        }
+
+                        var cellValues = new List<(int Row, int Col, double Val)>();
+                        double minV = double.MaxValue;
+                        double maxV = double.MinValue;
+                        foreach (var range in ranges)
+                        {
+                            for (int r = range.FirstRow; r <= range.LastRow; r++)
+                            {
+                                var row = sheet.GetRow(r);
+                                if (row == null) continue;
+                                for (int c = range.FirstColumn; c <= range.LastColumn; c++)
+                                {
+                                    var cell = row.GetCell(c);
+                                    if (cell == null) continue;
+                                    if (cell.CellType == CellType.Numeric ||
+                                        (cell.CellType == CellType.Formula && cell.CachedFormulaResultType == CellType.Numeric))
+                                    {
+                                        double v = cell.NumericCellValue;
+                                        cellValues.Add((r, c, v));
+                                        if (v < minV) minV = v;
+                                        if (v > maxV) maxV = v;
+                                    }
+                                }
+                            }
+                        }
+
+                        double baseMin = Math.Min(0.0, minV);
+                        double span = maxV - baseMin;
+                        if (span <= 1e-9) span = 1.0;
+
+                        foreach (var item in cellValues)
+                        {
+                            float frac = (float)Math.Max(0.05, Math.Min(1.0, (item.Val - baseMin) / span));
+                            result[(item.Row, item.Col)] = (frac, dr, dg, dbCol);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort DataBar extraction
+            }
+            return result;
+        }
+
+        private static void RenderSheetShapes(
+            ISheet sheet,
+            float[] colX,
+            float[] colWidths,
+            int maxCol,
+            Dictionary<int, (PdfPage Page, int PageIndex, float YTop, float RowH)> rowPlacements,
+            int lastRow,
+            bool enablePdfUa,
+            PdfDocumentWriter writer)
+        {
+            if (sheet is not XSSFSheet xssfSheet) return;
+            try
+            {
+                var drawing = xssfSheet.DrawingPatriarch as XSSFDrawing;
+                if (drawing == null) return;
+
+                int shapeIdx = 0;
+                foreach (var s in drawing.GetShapes())
+                {
+                    if (s is not XSSFSimpleShape simpleShape) continue;
+                    var anchor = simpleShape.GetAnchor() as XSSFClientAnchor;
+                    if (anchor == null) continue;
+
+                    int r1 = Math.Max(0, anchor.Row1);
+                    if (!rowPlacements.TryGetValue(r1, out var startPlacement))
+                    {
+                        if (!rowPlacements.TryGetValue(Math.Min(r1, lastRow), out startPlacement))
+                        {
+                            continue;
+                        }
+                    }
+
+                    shapeIdx++;
+                    int c1 = Math.Max(0, Math.Min(anchor.Col1, maxCol - 1));
+                    int c2 = Math.Max(c1 + 1, Math.Min(anchor.Col2, maxCol));
+                    float sx = colX[c1];
+                    float sw = Math.Max(28f, colX[c2] - colX[c1]);
+
+                    float sy = startPlacement.YTop;
+                    float sh = startPlacement.RowH;
+                    int r2 = Math.Max(r1 + 1, anchor.Row2);
+                    for (int r = r1 + 1; r < r2; r++)
+                    {
+                        sh += rowPlacements.TryGetValue(r, out var rp) ? rp.RowH : startPlacement.RowH;
+                    }
+                    sh = Math.Max(18f, sh);
+
+                    // Extract fill/border colors from CTShape if present, else use clean default badge styling
+                    float fillR = 0.90f, fillG = 0.94f, fillB = 0.99f;
+                    float lineR = 0.22f, lineG = 0.45f, lineB = 0.72f;
+                    try
+                    {
+                        var spPr = simpleShape.GetCTShape()?.spPr;
+                        var solidRgb = spPr?.solidFill?.srgbClr?.val;
+                        if (solidRgb != null && solidRgb.Length == 3)
+                        {
+                            fillR = solidRgb[0] / 255f;
+                            fillG = solidRgb[1] / 255f;
+                            fillB = solidRgb[2] / 255f;
+                        }
+                        var lnRgb = spPr?.ln?.solidFill?.srgbClr?.val;
+                        if (lnRgb != null && lnRgb.Length == 3)
+                        {
+                            lineR = lnRgb[0] / 255f;
+                            lineG = lnRgb[1] / 255f;
+                            lineB = lnRgb[2] / 255f;
+                        }
+                    }
+                    catch
+                    {
+                        // Use defaults
+                    }
+
+                    string shapeText = simpleShape.Text?.Trim() ?? string.Empty;
+                    int figMcid = -1;
+                    if (enablePdfUa)
+                    {
+                        figMcid = startPlacement.Page.BeginMarkedContent("Figure");
+                        writer.UaStructure.AddFigure(
+                            startPlacement.PageIndex,
+                            figMcid,
+                            string.IsNullOrEmpty(shapeText) ? $"Shape {shapeIdx} on {sheet.SheetName}" : shapeText);
+                    }
+
+                    startPlacement.Page.FillRect(sx, sy, sw, sh, fillR, fillG, fillB);
+                    startPlacement.Page.StrokeRect(sx, sy, sw, sh, 0.9f, lineR, lineG, lineB);
+
+                    if (!string.IsNullOrEmpty(shapeText))
+                    {
+                        float fontSize = 8.5f;
+                        float tw = startPlacement.Page.MeasureTextWidth(shapeText, fontSize, bold: true);
+                        float tx = Math.Max(sx + 3f, sx + ((sw - tw) / 2f));
+                        float ty = sy + ((sh + (fontSize * 0.72f)) / 2f);
+                        startPlacement.Page.DrawText(shapeText, tx, ty, isBold: true, isItalic: false, fontSize, 0.12f, 0.16f, 0.22f, sx, sy, sw, sh);
+                    }
+
+                    if (figMcid >= 0)
+                    {
+                        startPlacement.Page.EndMarkedContent();
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort shape rendering
+            }
+        }
+
+        private static Dictionary<(int Row, int Col), PdfFormWidgetAnnotation> ExtractFormControlsForAcroForm(ISheet sheet)
+        {
+            var result = new Dictionary<(int Row, int Col), PdfFormWidgetAnnotation>();
+            int fieldCounter = 0;
+
+            // 1. Extract Excel List DataValidations -> ComboBox (/FT /Ch)
+            try
+            {
+                var validations = sheet.GetDataValidations();
+                if (validations != null)
+                {
+                    foreach (var dv in validations)
+                    {
+                        var constraint = dv?.ValidationConstraint;
+                        if (constraint == null || constraint.GetValidationType() != ValidationType.LIST) continue;
+
+                        var options = new List<string>();
+                        if (constraint.ExplicitListValues != null && constraint.ExplicitListValues.Length > 0)
+                        {
+                            foreach (var v in constraint.ExplicitListValues)
+                            {
+                                if (!string.IsNullOrWhiteSpace(v)) options.Add(v.Trim());
+                            }
+                        }
+                        else if (!string.IsNullOrWhiteSpace(constraint.Formula1))
+                        {
+                            string f1 = constraint.Formula1.Trim();
+                            if (f1.StartsWith("\"", StringComparison.Ordinal) && f1.EndsWith("\"", StringComparison.Ordinal))
+                            {
+                                foreach (var part in f1.Trim('"').Split(','))
+                                {
+                                    if (!string.IsNullOrWhiteSpace(part)) options.Add(part.Trim());
+                                }
+                            }
+                            else
+                            {
+                                TryReadStringRange(sheet, f1, options);
+                            }
+                        }
+
+                        var regions = dv!.Regions?.CellRangeAddresses;
+                        if (regions == null) continue;
+                        foreach (var reg in regions)
+                        {
+                            int maxR = Math.Min(reg.LastRow, Math.Max(reg.FirstRow, sheet.LastRowNum));
+                            for (int r = reg.FirstRow; r <= maxR; r++)
+                            {
+                                for (int c = reg.FirstColumn; c <= reg.LastColumn; c++)
+                                {
+                                    if (result.ContainsKey((r, c))) continue;
+                                    var widget = new PdfFormWidgetAnnotation
+                                    {
+                                        FieldType = PdfAcroFieldType.ComboBox,
+                                        Name = $"{sheet.SheetName}_Drop_{++fieldCounter}"
+                                    };
+                                    widget.Options.AddRange(options);
+                                    result[(r, c)] = widget;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort validation extraction
+            }
+
+            // 2. Detect jx:checkbox cells (☑ / ☐) -> CheckBox (/FT /Btn)
+            for (int r = Math.Max(0, sheet.FirstRowNum); r <= sheet.LastRowNum; r++)
+            {
+                var row = sheet.GetRow(r);
+                if (row == null) continue;
+                for (int c = 0; c < row.LastCellNum; c++)
+                {
+                    if (result.ContainsKey((r, c))) continue;
+                    var cell = row.GetCell(c);
+                    if (cell == null) continue;
+                    if (cell.CellType == CellType.String)
+                    {
+                        string val = cell.StringCellValue?.Trim() ?? string.Empty;
+                        if (val == "☑" || val == "☐")
+                        {
+                            result[(r, c)] = new PdfFormWidgetAnnotation
+                            {
+                                FieldType = PdfAcroFieldType.CheckBox,
+                                Name = $"{sheet.SheetName}_Check_{++fieldCounter}",
+                                IsChecked = val == "☑"
+                            };
+                        }
+                    }
+                }
+            }
+
+            // 3. Extract jx:formControl OOXML ctrlProp metadata if present on XSSFSheet
+            if (sheet is XSSFSheet xssfSheet)
+            {
+                try
+                {
+                    var pkg = xssfSheet.GetPackagePart()?.Package;
+                    var rels = xssfSheet.GetPackagePart()?.GetRelationshipsByType(
+                        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/ctrlProp");
+                    if (pkg != null && rels != null)
+                    {
+                        foreach (var rel in rels)
+                        {
+                            var targetUri = NPOI.OpenXml4Net.OPC.PackagingUriHelper.ResolvePartUri(
+                                xssfSheet.GetPackagePart().PartName.URI, rel.TargetUri);
+                            var partName = NPOI.OpenXml4Net.OPC.PackagingUriHelper.CreatePartName(targetUri);
+                            if (!pkg.ContainPart(partName)) continue;
+
+                            using var s = pkg.GetPart(partName).GetInputStream();
+                            var doc = XDocument.Load(s);
+                            var root = doc.Root;
+                            if (root == null) continue;
+
+                            string objType = (root.Attribute("objectType")?.Value ?? "Edit").Trim();
+                            string? fmlaLink = root.Attribute("fmlaLink")?.Value?.Trim();
+                            string? fmlaRange = root.Attribute("fmlaRange")?.Value?.Trim();
+                            string? ctrlName = root.Attribute("name")?.Value?.Trim();
+                            string? checkedAttr = root.Attribute("checked")?.Value?.Trim();
+
+                            if (string.IsNullOrWhiteSpace(fmlaLink)) continue;
+                            string linkStr = fmlaLink!;
+                            var cellRef = new CellReference(linkStr.Contains("!") ? linkStr.Substring(linkStr.LastIndexOf('!') + 1) : linkStr);
+
+                            var fieldType = objType.ToLowerInvariant() switch
+                            {
+                                "drop" => PdfAcroFieldType.ComboBox,
+                                "checkbox" or "radio" => PdfAcroFieldType.CheckBox,
+                                "button" => PdfAcroFieldType.PushButton,
+                                _ => PdfAcroFieldType.Text
+                            };
+
+                            var widget = new PdfFormWidgetAnnotation
+                            {
+                                FieldType = fieldType,
+                                Name = !string.IsNullOrWhiteSpace(ctrlName) ? ctrlName! : $"{sheet.SheetName}_{objType}_{++fieldCounter}",
+                                IsChecked = string.Equals(checkedAttr, "Checked", StringComparison.OrdinalIgnoreCase)
+                            };
+
+                            if (fieldType == PdfAcroFieldType.ComboBox && !string.IsNullOrWhiteSpace(fmlaRange))
+                            {
+                                TryReadStringRange(sheet, fmlaRange!, widget.Options);
+                            }
+
+                            result[(cellRef.Row, cellRef.Col)] = widget;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Best-effort OOXML ctrlProp extraction
+                }
+            }
+
+            return result;
+        }
+
+        private static void TryReadStringRange(ISheet defaultSheet, string rangeExpr, List<string> target)
+        {
+            try
+            {
+                ISheet targetSheet = defaultSheet;
+                string addr = rangeExpr.Trim().TrimStart('=');
+                int bang = addr.LastIndexOf('!');
+                if (bang > 0)
+                {
+                    string sName = addr.Substring(0, bang).Trim().Trim('\'');
+                    var found = defaultSheet.Workbook.GetSheet(sName);
+                    if (found != null) targetSheet = found;
+                    addr = addr.Substring(bang + 1).Trim();
+                }
+
+                var range = CellRangeAddress.ValueOf(addr);
+                var fmt = new DataFormatter(CultureInfo.InvariantCulture);
+                for (int r = range.FirstRow; r <= range.LastRow; r++)
+                {
+                    var row = targetSheet.GetRow(r);
+                    if (row == null) continue;
+                    for (int c = range.FirstColumn; c <= range.LastColumn; c++)
+                    {
+                        var cell = row.GetCell(c);
+                        if (cell == null) continue;
+                        string v = fmt.FormatCellValue(cell)?.Trim() ?? string.Empty;
+                        if (!string.IsNullOrEmpty(v)) target.Add(v);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore invalid range formula
             }
         }
 

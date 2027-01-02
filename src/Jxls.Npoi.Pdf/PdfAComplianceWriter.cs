@@ -13,7 +13,13 @@ namespace Jxls.Npoi.Pdf.Internal
     /// </summary>
     internal static class PdfAComplianceWriter
     {
-        public static byte[] BuildXmpMetadata(string? title, string? author, string? subject, string? keywords)
+        public static byte[] BuildXmpMetadata(
+            string? title,
+            string? author,
+            string? subject,
+            string? keywords,
+            bool includePdfA = true,
+            bool includePdfUa = false)
         {
             string isoNow = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
             string escTitle = SecurityElement.Escape(string.IsNullOrWhiteSpace(title) ? "Excel Report" : title!) ?? "Excel Report";
@@ -25,10 +31,19 @@ namespace Jxls.Npoi.Pdf.Internal
             sb.Append("<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n");
             sb.Append("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n");
             sb.Append("  <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n");
-            sb.Append("    <rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">\n");
-            sb.Append("      <pdfaid:part>2</pdfaid:part>\n");
-            sb.Append("      <pdfaid:conformance>B</pdfaid:conformance>\n");
-            sb.Append("    </rdf:Description>\n");
+            if (includePdfA)
+            {
+                sb.Append("    <rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">\n");
+                sb.Append("      <pdfaid:part>2</pdfaid:part>\n");
+                sb.Append("      <pdfaid:conformance>B</pdfaid:conformance>\n");
+                sb.Append("    </rdf:Description>\n");
+            }
+            if (includePdfUa)
+            {
+                sb.Append("    <rdf:Description rdf:about=\"\" xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\">\n");
+                sb.Append("      <pdfuaid:part>1</pdfuaid:part>\n");
+                sb.Append("    </rdf:Description>\n");
+            }
             sb.Append("    <rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n");
             sb.Append("      <dc:format>application/pdf</dc:format>\n");
             sb.Append("      <dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">").Append(escTitle).Append("</rdf:li></rdf:Alt></dc:title>\n");

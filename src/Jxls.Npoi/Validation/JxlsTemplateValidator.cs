@@ -51,7 +51,8 @@ namespace Jxls.Validation.Npoi
             HyperlinkCommand.CommandName,
             ShapeCommand.CommandName,
             SubtotalCommand.CommandName,
-            ThreadedCommentCommand.CommandName
+            ThreadedCommentCommand.CommandName,
+            FormControlCommand.CommandName
         };
 
         /// <summary>
