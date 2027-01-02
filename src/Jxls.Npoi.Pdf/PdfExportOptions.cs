@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 
 namespace Jxls.Npoi.Pdf
 {
@@ -76,6 +77,43 @@ namespace Jxls.Npoi.Pdf
         /// Optional subset of sheet names to export. When <c>null</c> or empty, exports all visible sheets.
         /// </summary>
         public IReadOnlyList<string>? SheetNames { get; set; }
+
+        /// <summary>
+        /// Optional path to a TrueType (<c>.ttf</c>) font file to embed for full Unicode support
+        /// (Vietnamese, CJK, Cyrillic, accented Latin). Takes precedence over <see cref="FontStream"/>
+        /// and <see cref="AutoDiscoverSystemUnicodeFont"/>.
+        /// </summary>
+        public string? FontFilePath { get; set; }
+
+        /// <summary>
+        /// Optional stream containing a TrueType (<c>.ttf</c>) font to embed for full Unicode support.
+        /// </summary>
+        public Stream? FontStream { get; set; }
+
+        /// <summary>
+        /// Automatically discovers a standard system Unicode TrueType font (e.g. Arial/Segoe UI on Windows,
+        /// DejaVu Sans/Noto Sans/Liberation Sans on Linux, Arial on macOS) when neither <see cref="FontFilePath"/>
+        /// nor <see cref="FontStream"/> is specified. Falls back cleanly to Type1 Helvetica if none is found.
+        /// Defaults to <c>true</c>.
+        /// </summary>
+        public bool AutoDiscoverSystemUnicodeFont { get; set; } = true;
+
+        /// <summary>
+        /// Renders embedded Excel images (PNG/JPEG pictures, <c>jx:image</c>, <c>jx:qr</c>, <c>jx:barcode</c>)
+        /// positioned via sheet anchors. Defaults to <c>true</c>.
+        /// </summary>
+        public bool IncludeImages { get; set; } = true;
+
+        /// <summary>
+        /// Renders Excel worksheet print headers and footers (supporting <c>&amp;P</c>, <c>&amp;N</c>, <c>&amp;D</c>).
+        /// Defaults to <c>true</c>.
+        /// </summary>
+        public bool IncludeHeaderFooter { get; set; } = true;
+
+        /// <summary>
+        /// Optional diagonal text watermark drawn across every exported PDF page (e.g. <c>"CONFIDENTIAL"</c>).
+        /// </summary>
+        public string? WatermarkText { get; set; }
 
         internal (float Width, float Height) ResolveDimensions(bool isLandscape)
         {

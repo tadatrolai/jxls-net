@@ -8,51 +8,104 @@ using System.Text;
 namespace Jxls.Npoi.Pdf.Internal
 {
     /// <summary>
-    /// Pure-managed, zero-dependency PDF 1.4 writer supporting Type1 Helvetica font family,
-    /// rectangles, borders, clipped text, multi-page layouts, and optional zlib FlateDecode streams.
+    /// Pure-managed, zero-dependency PDF 1.4 writer supporting:
+    /// <list type="bullet">
+    ///   <item>Standard Type1 Helvetica font family (<c>/F1..F4</c>) as zero-config fallback.</item>
+    ///   <item>Embedded Unicode TrueType font (<c>/F5</c>, Type0 CIDFontType2 + <c>/Identity-H</c> + <c>/ToUnicode</c> CMap) for Vietnamese, CJK, Cyrillic, and full Unicode text.</item>
+    ///   <item>JPEG (<c>/DCTDecode</c>) and PNG (<c>/FlateDecode</c> + <c>/SMask</c>) image XObjects.</item>
+    ///   <item>Rectangles, borders, clipped text, rotated watermarks, multi-page layouts, and RFC 1950 zlib FlateDecode streams.</item>
+    /// </list>
     /// </summary>
     internal sealed class PdfDocumentWriter
     {
         private readonly List<PdfPage> _pages = new();
         private readonly bool _compressStreams;
+        private readonly List<(string Key, PdfImageData Image)> _images = new();
+        private readonly Dictionary<ushort, int> _usedUnicodeGlyphs = new();
+        private readonly TrueTypeFontData? _unicodeFont;
+        private readonly bool _forceUnicodeForAscii;
 
-        public PdfDocumentWriter(bool compressStreams)
+        public PdfDocumentWriter(bool compressStreams, TrueTypeFontData? unicodeFont = null, bool forceUnicodeForAscii = false)
         {
             _compressStreams = compressStreams;
+            _unicodeFont = unicodeFont;
+            _forceUnicodeForAscii = forceUnicodeForAscii;
         }
 
+        public bool HasUnicodeFont => _unicodeFont != null;
+        public TrueTypeFontData? UnicodeFont => _unicodeFont;
         public int PageCount => _pages.Count;
 
         public PdfPage AddPage(float widthPt, float heightPt)
         {
-            var page = new PdfPage(widthPt, heightPt);
+            var page = new PdfPage(widthPt, heightPt, _unicodeFont, RegisterGlyph, _forceUnicodeForAscii);
             _pages.Add(page);
             return page;
         }
 
         public PdfPage GetPage(int index) => _pages[index];
 
+        public string RegisterImage(PdfImageData image)
+        {
+            string key = $"Im{_images.Count + 1}";
+            _images.Add((key, image));
+            return key;
+        }
+
+        private void RegisterGlyph(ushort glyphId, int codePoint)
+        {
+            if (!_usedUnicodeGlyphs.ContainsKey(glyphId))
+            {
+                _usedUnicodeGlyphs[glyphId] = codePoint;
+            }
+        }
+
         public void WriteTo(Stream output)
         {
             if (output == null) throw new ArgumentNullException(nameof(output));
 
-            // Ensure at least one blank page so the PDF is always structurally valid
             if (_pages.Count == 0)
             {
                 AddPage(595.28f, 841.89f);
             }
 
-            // Object numbering:
+            // Dynamic object ID allocation:
             // 1 = Catalog
             // 2 = Pages
-            // 3 = Helvetica (/F1)
-            // 4 = Helvetica-Bold (/F2)
-            // 5 = Helvetica-Oblique (/F3)
-            // 6 = Helvetica-BoldOblique (/F4)
-            // For each page i (0..N-1):
-            //   pageObjId    = 7 + i * 2
-            //   contentObjId = 8 + i * 2
-            int totalObjects = 6 + (_pages.Count * 2);
+            // 3..6 = Helvetica Type1 fonts (/F1..F4)
+            // Optional Unicode Font (5 objects: Type0, CIDFont, FontDescriptor, FontFile2, ToUnicode)
+            // Optional Images (1 or 2 objects each: Image XObject + optional SMask)
+            // Pages (2 objects each: Page + Content stream)
+            int nextObjId = 7;
+
+            bool emitUnicodeFont = _unicodeFont != null && _usedUnicodeGlyphs.Count > 0;
+            int uniType0Id = 0, uniCidId = 0, uniDescId = 0, uniFileId = 0, uniCmapId = 0;
+            if (emitUnicodeFont)
+            {
+                uniType0Id = nextObjId++;
+                uniCidId = nextObjId++;
+                uniDescId = nextObjId++;
+                uniFileId = nextObjId++;
+                uniCmapId = nextObjId++;
+            }
+
+            var imageObjIds = new List<(string Key, int ImgObjId, int SmaskObjId, PdfImageData Image)>(_images.Count);
+            foreach (var img in _images)
+            {
+                int imgId = nextObjId++;
+                int smaskId = img.Image.AlphaMaskCompressedBytes != null ? nextObjId++ : 0;
+                imageObjIds.Add((img.Key, imgId, smaskId, img.Image));
+            }
+
+            var pageObjIds = new List<(int PageId, int ContentId)>(_pages.Count);
+            for (int i = 0; i < _pages.Count; i++)
+            {
+                int pageId = nextObjId++;
+                int contentId = nextObjId++;
+                pageObjIds.Add((pageId, contentId));
+            }
+
+            int totalObjects = nextObjId - 1;
             var offsets = new long[totalObjects + 1];
 
             using var buffer = new MemoryStream();
@@ -79,10 +132,10 @@ namespace Jxls.Npoi.Pdf.Internal
             // 2: Pages
             offsets[2] = buffer.Position;
             var kids = new StringBuilder();
-            for (int i = 0; i < _pages.Count; i++)
+            for (int i = 0; i < pageObjIds.Count; i++)
             {
                 if (i > 0) kids.Append(' ');
-                kids.Append(7 + (i * 2)).Append(" 0 R");
+                kids.Append(pageObjIds[i].PageId).Append(" 0 R");
             }
             WriteAscii($"2 0 obj\n<< /Type /Pages /Kids [ {kids} ] /Count {_pages.Count} >>\nendobj\n");
 
@@ -98,19 +151,128 @@ namespace Jxls.Npoi.Pdf.Internal
                 WriteAscii($"{objId} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /{baseFont} /Encoding /WinAnsiEncoding >>\nendobj\n");
             }
 
+            // Optional Unicode TrueType Font objects
+            if (emitUnicodeFont && _unicodeFont != null)
+            {
+                string fontName = _unicodeFont.PostScriptName;
+
+                // Type0 Font
+                offsets[uniType0Id] = buffer.Position;
+                WriteAscii(
+                    $"{uniType0Id} 0 obj\n" +
+                    $"<< /Type /Font /Subtype /Type0 /BaseFont /{fontName} /Encoding /Identity-H " +
+                    $"/DescendantFonts [ {uniCidId} 0 R ] /ToUnicode {uniCmapId} 0 R >>\nendobj\n");
+
+                // CIDFontType2 with /W glyph widths
+                var widthsSb = new StringBuilder();
+                var sortedGids = new List<ushort>(_usedUnicodeGlyphs.Keys);
+                sortedGids.Sort();
+                foreach (ushort gid in sortedGids)
+                {
+                    int w1000 = _unicodeFont.GetGlyphWidth1000(gid);
+                    widthsSb.Append(gid).Append(" [").Append(w1000).Append("] ");
+                }
+
+                offsets[uniCidId] = buffer.Position;
+                WriteAscii(
+                    $"{uniCidId} 0 obj\n" +
+                    $"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{fontName} " +
+                    $"/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> " +
+                    $"/FontDescriptor {uniDescId} 0 R /DW {_unicodeFont.DefaultWidth1000} " +
+                    $"/W [ {widthsSb}] /CIDToGIDMap /Identity >>\nendobj\n");
+
+                // FontDescriptor
+                offsets[uniDescId] = buffer.Position;
+                WriteAscii(
+                    $"{uniDescId} 0 obj\n" +
+                    $"<< /Type /FontDescriptor /FontName /{fontName} /Flags 32 " +
+                    $"/FontBBox [ {_unicodeFont.XMin} {_unicodeFont.YMin} {_unicodeFont.XMax} {_unicodeFont.YMax} ] " +
+                    $"/ItalicAngle 0 /Ascent {_unicodeFont.Ascent} /Descent {_unicodeFont.Descent} " +
+                    $"/CapHeight {_unicodeFont.CapHeight} /StemV 80 /FontFile2 {uniFileId} 0 R >>\nendobj\n");
+
+                // FontFile2 (compressed TTF stream)
+                byte[] compressedFont = ZlibCompress(_unicodeFont.RawBytes);
+                offsets[uniFileId] = buffer.Position;
+                WriteAscii(
+                    $"{uniFileId} 0 obj\n" +
+                    $"<< /Length {compressedFont.Length} /Length1 {_unicodeFont.RawBytes.Length} /Filter /FlateDecode >>\nstream\n");
+                WriteBytes(compressedFont);
+                WriteAscii("\nendstream\nendobj\n");
+
+                // ToUnicode CMap
+                byte[] cmapBytes = Encoding.ASCII.GetBytes(BuildToUnicodeCMap(sortedGids));
+                byte[] cmapStream = _compressStreams ? ZlibCompress(cmapBytes) : cmapBytes;
+                offsets[uniCmapId] = buffer.Position;
+                if (_compressStreams)
+                {
+                    WriteAscii($"{uniCmapId} 0 obj\n<< /Length {cmapStream.Length} /Filter /FlateDecode >>\nstream\n");
+                }
+                else
+                {
+                    WriteAscii($"{uniCmapId} 0 obj\n<< /Length {cmapStream.Length} >>\nstream\n");
+                }
+                WriteBytes(cmapStream);
+                WriteAscii("\nendstream\nendobj\n");
+            }
+
+            // Image XObjects
+            foreach (var imgEntry in imageObjIds)
+            {
+                var img = imgEntry.Image;
+                string smaskRef = imgEntry.SmaskObjId > 0 ? $" /SMask {imgEntry.SmaskObjId} 0 R" : string.Empty;
+
+                offsets[imgEntry.ImgObjId] = buffer.Position;
+                WriteAscii(
+                    $"{imgEntry.ImgObjId} 0 obj\n" +
+                    $"<< /Type /XObject /Subtype /Image /Width {img.Width} /Height {img.Height} " +
+                    $"/ColorSpace {img.ColorSpace} /BitsPerComponent 8 /Filter {img.Filter}{smaskRef} " +
+                    $"/Length {img.StreamBytes.Length} >>\nstream\n");
+                WriteBytes(img.StreamBytes);
+                WriteAscii("\nendstream\nendobj\n");
+
+                if (imgEntry.SmaskObjId > 0 && img.AlphaMaskCompressedBytes != null)
+                {
+                    offsets[imgEntry.SmaskObjId] = buffer.Position;
+                    WriteAscii(
+                        $"{imgEntry.SmaskObjId} 0 obj\n" +
+                        $"<< /Type /XObject /Subtype /Image /Width {img.Width} /Height {img.Height} " +
+                        $"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode " +
+                        $"/Length {img.AlphaMaskCompressedBytes.Length} >>\nstream\n");
+                    WriteBytes(img.AlphaMaskCompressedBytes);
+                    WriteAscii("\nendstream\nendobj\n");
+                }
+            }
+
+            // Shared resource dictionary fragments
+            string fontRes = emitUnicodeFont
+                ? $"/F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 {uniType0Id} 0 R"
+                : "/F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R";
+
+            var xobjResSb = new StringBuilder();
+            if (imageObjIds.Count > 0)
+            {
+                xobjResSb.Append(" /XObject << ");
+                foreach (var imgEntry in imageObjIds)
+                {
+                    xobjResSb.Append('/').Append(imgEntry.Key).Append(' ').Append(imgEntry.ImgObjId).Append(" 0 R ");
+                }
+                xobjResSb.Append(">>");
+            }
+            string xobjRes = xobjResSb.ToString();
+
             // Pages & Content streams
             for (int i = 0; i < _pages.Count; i++)
             {
                 var page = _pages[i];
-                int pageObjId = 7 + (i * 2);
-                int contentObjId = 8 + (i * 2);
+                int pageObjId = pageObjIds[i].PageId;
+                int contentObjId = pageObjIds[i].ContentId;
 
                 offsets[pageObjId] = buffer.Position;
                 WriteAscii(
                     $"{pageObjId} 0 obj\n" +
                     $"<< /Type /Page /Parent 2 0 R " +
                     $"/MediaBox [ 0 0 {Fmt(page.WidthPt)} {Fmt(page.HeightPt)} ] " +
-                    $"/Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> " +
+                    $"/Resources << /Font << {fontRes} >>{xobjRes} >> " +
                     $"/Contents {contentObjId} 0 R >>\nendobj\n");
 
                 byte[] rawContent = Encoding.ASCII.GetBytes(page.GetContentStream());
@@ -147,7 +309,51 @@ namespace Jxls.Npoi.Pdf.Internal
             buffer.CopyTo(output);
         }
 
-        private static byte[] ZlibCompress(byte[] input)
+        private string BuildToUnicodeCMap(List<ushort> sortedGids)
+        {
+            var sb = new StringBuilder();
+            sb.Append("/CIDInit /ProcSet findresource begin\n");
+            sb.Append("12 dict begin\n");
+            sb.Append("begincmap\n");
+            sb.Append("/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n");
+            sb.Append("/CMapName /Adobe-Identity-UCS def\n");
+            sb.Append("/CMapType 2 def\n");
+            sb.Append("1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
+
+            // PDF spec requires <= 100 entries per beginbfchar block
+            const int chunkSize = 100;
+            for (int start = 0; start < sortedGids.Count; start += chunkSize)
+            {
+                int count = Math.Min(chunkSize, sortedGids.Count - start);
+                sb.Append(count).Append(" beginbfchar\n");
+                for (int i = 0; i < count; i++)
+                {
+                    ushort gid = sortedGids[start + i];
+                    int cp = _usedUnicodeGlyphs[gid];
+                    sb.Append('<').Append(gid.ToString("X4", CultureInfo.InvariantCulture)).Append("> <");
+                    if (cp <= 0xFFFF)
+                    {
+                        sb.Append(cp.ToString("X4", CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        // UTF-16BE surrogate pair
+                        int adj = cp - 0x10000;
+                        int hi = 0xD800 | (adj >> 10);
+                        int lo = 0xDC00 | (adj & 0x3FF);
+                        sb.Append(hi.ToString("X4", CultureInfo.InvariantCulture))
+                          .Append(lo.ToString("X4", CultureInfo.InvariantCulture));
+                    }
+                    sb.Append(">\n");
+                }
+                sb.Append("endbfchar\n");
+            }
+
+            sb.Append("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+            return sb.ToString();
+        }
+
+        internal static byte[] ZlibCompress(byte[] input)
         {
             using var ms = new MemoryStream();
             // RFC 1950 zlib header (CMF=0x78, FLG=0x9C)
@@ -182,14 +388,25 @@ namespace Jxls.Npoi.Pdf.Internal
     internal sealed class PdfPage
     {
         private readonly StringBuilder _sb = new(4096);
+        private readonly TrueTypeFontData? _unicodeFont;
+        private readonly bool _forceUnicodeForAscii;
+        private readonly Action<ushort, int>? _registerGlyph;
 
         public float WidthPt { get; }
         public float HeightPt { get; }
 
-        public PdfPage(float widthPt, float heightPt)
+        public PdfPage(
+            float widthPt,
+            float heightPt,
+            TrueTypeFontData? unicodeFont = null,
+            Action<ushort, int>? registerGlyph = null,
+            bool forceUnicodeForAscii = false)
         {
             WidthPt = widthPt;
             HeightPt = heightPt;
+            _unicodeFont = unicodeFont;
+            _registerGlyph = registerGlyph;
+            _forceUnicodeForAscii = forceUnicodeForAscii;
         }
 
         public void FillRect(float x, float yTop, float w, float h, float r, float g, float b)
@@ -220,11 +437,28 @@ namespace Jxls.Npoi.Pdf.Internal
                .Append(PdfDocumentWriter.Fmt(yPdf2)).Append(" l S Q\n");
         }
 
+        public void DrawImage(string imageKey, float x, float yTop, float w, float h)
+        {
+            if (string.IsNullOrEmpty(imageKey) || w <= 0f || h <= 0f)
+            {
+                return;
+            }
+
+            float yPdf = HeightPt - yTop - h;
+            _sb.Append("q ")
+               .Append(PdfDocumentWriter.Fmt(w)).Append(" 0 0 ")
+               .Append(PdfDocumentWriter.Fmt(h)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(x)).Append(' ')
+               .Append(PdfDocumentWriter.Fmt(yPdf)).Append(" cm /")
+               .Append(imageKey).Append(" Do Q\n");
+        }
+
         public void DrawText(
             string text,
             float x,
             float yTopBaseline,
-            string fontKey,
+            bool isBold,
+            bool isItalic,
             float fontSize,
             float r,
             float g,
@@ -241,25 +475,27 @@ namespace Jxls.Npoi.Pdf.Internal
 
             float clipYPdf = HeightPt - clipYTop - clipH;
             float yPdf = HeightPt - yTopBaseline;
-            string encoded = EncodePdfString(text);
 
             _sb.Append("q ")
                .Append(PdfDocumentWriter.Fmt(clipX)).Append(' ')
                .Append(PdfDocumentWriter.Fmt(clipYPdf)).Append(' ')
                .Append(PdfDocumentWriter.Fmt(clipW)).Append(' ')
-               .Append(PdfDocumentWriter.Fmt(clipH)).Append(" re W n ")
-               .Append("BT /").Append(fontKey).Append(' ')
-               .Append(PdfDocumentWriter.Fmt(fontSize)).Append(" Tf ")
-               .Append(PdfDocumentWriter.Fmt(r)).Append(' ')
-               .Append(PdfDocumentWriter.Fmt(g)).Append(' ')
-               .Append(PdfDocumentWriter.Fmt(b)).Append(" rg ")
-               .Append("1 0 0 1 ")
-               .Append(PdfDocumentWriter.Fmt(x)).Append(' ')
-               .Append(PdfDocumentWriter.Fmt(yPdf)).Append(" Tm (")
-               .Append(encoded).Append(") Tj ET Q\n");
+               .Append(PdfDocumentWriter.Fmt(clipH)).Append(" re W n ");
+
+            AppendTextCommand(text, x, yPdf, isBold, isItalic, fontSize, r, g, b);
+            _sb.Append("Q\n");
         }
 
-        public void DrawUnclippedText(string text, float x, float yTopBaseline, string fontKey, float fontSize, float r, float g, float b)
+        public void DrawUnclippedText(
+            string text,
+            float x,
+            float yTopBaseline,
+            bool isBold,
+            bool isItalic,
+            float fontSize,
+            float r,
+            float g,
+            float b)
         {
             if (string.IsNullOrEmpty(text))
             {
@@ -267,6 +503,121 @@ namespace Jxls.Npoi.Pdf.Internal
             }
 
             float yPdf = HeightPt - yTopBaseline;
+            _sb.Append("q ");
+            AppendTextCommand(text, x, yPdf, isBold, isItalic, fontSize, r, g, b);
+            _sb.Append("Q\n");
+        }
+
+        public void DrawDiagonalWatermark(string text, float fontSize = 42f)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return;
+            }
+
+            // 35 degrees counter-clockwise, centered on page, light gray
+            const float cos = 0.819f;
+            const float sin = 0.574f;
+            float textW = MeasureTextWidth(text, fontSize, bold: true);
+            float cx = WidthPt / 2f;
+            float cy = HeightPt / 2f;
+            float startX = cx - (textW * cos * 0.5f);
+            float startY = cy - (textW * sin * 0.5f);
+
+            _sb.Append("q ");
+            if (ShouldUseUnicodeFont(text))
+            {
+                string hex = EncodeUnicodeHex(text);
+                _sb.Append("BT /F5 ").Append(PdfDocumentWriter.Fmt(fontSize)).Append(" Tf ")
+                   .Append("0.86 0.86 0.86 rg ")
+                   .Append(PdfDocumentWriter.Fmt(cos)).Append(' ').Append(PdfDocumentWriter.Fmt(sin)).Append(' ')
+                   .Append(PdfDocumentWriter.Fmt(-sin)).Append(' ').Append(PdfDocumentWriter.Fmt(cos)).Append(' ')
+                   .Append(PdfDocumentWriter.Fmt(startX)).Append(' ').Append(PdfDocumentWriter.Fmt(startY)).Append(" Tm <")
+                   .Append(hex).Append("> Tj ET ");
+            }
+            else
+            {
+                string encoded = EncodePdfString(text);
+                _sb.Append("BT /F2 ").Append(PdfDocumentWriter.Fmt(fontSize)).Append(" Tf ")
+                   .Append("0.86 0.86 0.86 rg ")
+                   .Append(PdfDocumentWriter.Fmt(cos)).Append(' ').Append(PdfDocumentWriter.Fmt(sin)).Append(' ')
+                   .Append(PdfDocumentWriter.Fmt(-sin)).Append(' ').Append(PdfDocumentWriter.Fmt(cos)).Append(' ')
+                   .Append(PdfDocumentWriter.Fmt(startX)).Append(' ').Append(PdfDocumentWriter.Fmt(startY)).Append(" Tm (")
+                   .Append(encoded).Append(") Tj ET ");
+            }
+            _sb.Append("Q\n");
+        }
+
+        public float MeasureTextWidth(string text, float fontSize, bool bold)
+        {
+            if (string.IsNullOrEmpty(text)) return 0f;
+            if (ShouldUseUnicodeFont(text))
+            {
+                return _unicodeFont!.MeasureTextWidth(text, fontSize, bold);
+            }
+            float avgFactor = bold ? 0.56f : 0.52f;
+            return text.Length * fontSize * avgFactor;
+        }
+
+        private bool ShouldUseUnicodeFont(string text)
+        {
+            if (_unicodeFont == null) return false;
+            if (_forceUnicodeForAscii) return true;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] > 126)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        internal string GetContentStream() => _sb.ToString();
+
+        private void AppendTextCommand(
+            string text,
+            float x,
+            float yPdf,
+            bool isBold,
+            bool isItalic,
+            float fontSize,
+            float r,
+            float g,
+            float b)
+        {
+            if (ShouldUseUnicodeFont(text))
+            {
+                string hex = EncodeUnicodeHex(text);
+                string skew = isItalic ? "0.21" : "0";
+                _sb.Append("BT /F5 ").Append(PdfDocumentWriter.Fmt(fontSize)).Append(" Tf ")
+                   .Append(PdfDocumentWriter.Fmt(r)).Append(' ')
+                   .Append(PdfDocumentWriter.Fmt(g)).Append(' ')
+                   .Append(PdfDocumentWriter.Fmt(b)).Append(" rg ");
+
+                if (isBold)
+                {
+                    float strokeW = Math.Max(0.25f, fontSize * 0.032f);
+                    _sb.Append(PdfDocumentWriter.Fmt(r)).Append(' ')
+                       .Append(PdfDocumentWriter.Fmt(g)).Append(' ')
+                       .Append(PdfDocumentWriter.Fmt(b)).Append(" RG ")
+                       .Append(PdfDocumentWriter.Fmt(strokeW)).Append(" w 2 Tr ");
+                }
+
+                _sb.Append("1 0 ").Append(skew).Append(" 1 ")
+                   .Append(PdfDocumentWriter.Fmt(x)).Append(' ')
+                   .Append(PdfDocumentWriter.Fmt(yPdf)).Append(" Tm <")
+                   .Append(hex).Append("> Tj ET ");
+                return;
+            }
+
+            string fontKey = (isBold, isItalic) switch
+            {
+                (true, true) => "F4",
+                (true, false) => "F2",
+                (false, true) => "F3",
+                _ => "F1"
+            };
             string encoded = EncodePdfString(text);
 
             _sb.Append("BT /").Append(fontKey).Append(' ')
@@ -277,22 +628,39 @@ namespace Jxls.Npoi.Pdf.Internal
                .Append("1 0 0 1 ")
                .Append(PdfDocumentWriter.Fmt(x)).Append(' ')
                .Append(PdfDocumentWriter.Fmt(yPdf)).Append(" Tm (")
-               .Append(encoded).Append(") Tj ET\n");
+               .Append(encoded).Append(") Tj ET ");
         }
 
-        internal static float EstimateTextWidth(string text, float fontSize, bool bold)
+        private string EncodeUnicodeHex(string input)
         {
-            if (string.IsNullOrEmpty(text)) return 0f;
-            float avgFactor = bold ? 0.56f : 0.52f;
-            return text.Length * fontSize * avgFactor;
-        }
+            var sb = new StringBuilder(input.Length * 4);
+            for (int i = 0; i < input.Length; i++)
+            {
+                int cp;
+                if (char.IsHighSurrogate(input[i]) && i + 1 < input.Length && char.IsLowSurrogate(input[i + 1]))
+                {
+                    cp = char.ConvertToUtf32(input[i], input[i + 1]);
+                    i++;
+                }
+                else
+                {
+                    cp = input[i];
+                }
 
-        internal string GetContentStream() => _sb.ToString();
+                if (cp == '\r' || cp == '\n' || cp == '\t')
+                {
+                    cp = ' ';
+                }
+
+                ushort gid = _unicodeFont!.GetGlyphId(cp);
+                _registerGlyph?.Invoke(gid, cp);
+                sb.Append(gid.ToString("X4", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
 
         private static string EncodePdfString(string input)
         {
-            // Normalize Unicode characters outside WinAnsi Latin-1 to clean ASCII equivalents
-            // so standard Type1 Helvetica always renders legible text without corrupt PDF bytes.
             string normalized = input.Normalize(NormalizationForm.FormD);
             var sb = new StringBuilder(input.Length + 8);
             for (int i = 0; i < normalized.Length; i++)

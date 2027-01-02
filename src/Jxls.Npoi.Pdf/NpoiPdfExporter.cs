@@ -72,29 +72,167 @@ namespace Jxls.Npoi.Pdf
             }
 
             var formatter = new DataFormatter(CultureInfo.InvariantCulture);
-            var writer = new PdfDocumentWriter(options.CompressStreams);
+            bool explicitCustomFont = !string.IsNullOrWhiteSpace(options.FontFilePath) || options.FontStream != null;
+            TrueTypeFontData? unicodeFont = ResolveUnicodeFont(options);
+            var writer = new PdfDocumentWriter(options.CompressStreams, unicodeFont, forceUnicodeForAscii: explicitCustomFont);
 
             var targetSheets = ResolveTargetSheets(workbook, options);
+            var pageSheets = new List<ISheet>();
             foreach (var sheet in targetSheets)
             {
+                int before = writer.PageCount;
                 RenderSheet(workbook, sheet, formatter, writer, options);
+                for (int p = before; p < writer.PageCount; p++)
+                {
+                    pageSheets.Add(sheet);
+                }
             }
 
-            if (options.ShowPageNumbers && writer.PageCount > 0)
+            int total = writer.PageCount;
+            if (total > 0)
             {
-                int total = writer.PageCount;
                 for (int i = 0; i < total; i++)
                 {
                     var page = writer.GetPage(i);
-                    string label = $"Page {i + 1} of {total}";
-                    float textW = PdfPage.EstimateTextWidth(label, 8f, bold: false);
-                    float x = (page.WidthPt - textW) / 2f;
-                    float y = page.HeightPt - (options.MarginBottomPt * 0.45f);
-                    page.DrawUnclippedText(label, x, y, "F1", 8f, 0.45f, 0.45f, 0.45f);
+                    ISheet? ownerSheet = i < pageSheets.Count ? pageSheets[i] : null;
+
+                    if (!string.IsNullOrWhiteSpace(options.WatermarkText))
+                    {
+                        page.DrawDiagonalWatermark(options.WatermarkText!);
+                    }
+
+                    if (options.IncludeHeaderFooter && ownerSheet != null)
+                    {
+                        DrawHeaderFooter(page, ownerSheet, i + 1, total, options);
+                    }
+
+                    if (options.ShowPageNumbers)
+                    {
+                        string label = $"Page {i + 1} of {total}";
+                        float textW = page.MeasureTextWidth(label, 8f, bold: false);
+                        float x = (page.WidthPt - textW) / 2f;
+                        float y = page.HeightPt - (options.MarginBottomPt * 0.45f);
+                        page.DrawUnclippedText(label, x, y, isBold: false, isItalic: false, 8f, 0.45f, 0.45f, 0.45f);
+                    }
                 }
             }
 
             writer.WriteTo(pdfOutputStream);
+        }
+
+        private static TrueTypeFontData? ResolveUnicodeFont(PdfExportOptions options)
+        {
+            if (!string.IsNullOrWhiteSpace(options.FontFilePath))
+            {
+                var loaded = TrueTypeFontData.TryLoadFromFile(options.FontFilePath!);
+                if (loaded != null) return loaded;
+            }
+
+            if (options.FontStream != null)
+            {
+                var loaded = TrueTypeFontData.TryLoadFromStream(options.FontStream);
+                if (loaded != null) return loaded;
+            }
+
+            if (options.AutoDiscoverSystemUnicodeFont)
+            {
+                return TrueTypeFontData.TryDiscoverSystemUnicodeFont();
+            }
+
+            return null;
+        }
+
+        private static void DrawHeaderFooter(PdfPage page, ISheet sheet, int pageNum, int totalPages, PdfExportOptions options)
+        {
+            const float hfSize = 8f;
+            float headerY = Math.Max(12f, options.MarginTopPt * 0.55f);
+            float footerY = page.HeightPt - Math.Max(10f, options.MarginBottomPt * 0.45f);
+
+            if (sheet.Header != null)
+            {
+                DrawHeaderFooterBand(page, sheet.Header.Left, sheet.Header.Center, sheet.Header.Right, headerY, hfSize, pageNum, totalPages, options);
+            }
+            if (sheet.Footer != null)
+            {
+                DrawHeaderFooterBand(page, sheet.Footer.Left, sheet.Footer.Center, sheet.Footer.Right, footerY, hfSize, pageNum, totalPages, options);
+            }
+        }
+
+        private static void DrawHeaderFooterBand(
+            PdfPage page,
+            string? left,
+            string? center,
+            string? right,
+            float y,
+            float fontSize,
+            int pageNum,
+            int totalPages,
+            PdfExportOptions options)
+        {
+            string l = CleanHeaderFooterText(left, pageNum, totalPages);
+            string c = CleanHeaderFooterText(center, pageNum, totalPages);
+            string r = CleanHeaderFooterText(right, pageNum, totalPages);
+
+            if (!string.IsNullOrEmpty(l))
+            {
+                page.DrawUnclippedText(l, options.MarginLeftPt, y, isBold: false, isItalic: false, fontSize, 0.4f, 0.4f, 0.4f);
+            }
+            if (!string.IsNullOrEmpty(c))
+            {
+                float w = page.MeasureTextWidth(c, fontSize, bold: false);
+                page.DrawUnclippedText(c, (page.WidthPt - w) / 2f, y, isBold: false, isItalic: false, fontSize, 0.4f, 0.4f, 0.4f);
+            }
+            if (!string.IsNullOrEmpty(r))
+            {
+                float w = page.MeasureTextWidth(r, fontSize, bold: false);
+                page.DrawUnclippedText(r, page.WidthPt - options.MarginRightPt - w, y, isBold: false, isItalic: false, fontSize, 0.4f, 0.4f, 0.4f);
+            }
+        }
+
+        private static string CleanHeaderFooterText(string? raw, int pageNum, int totalPages)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string s = raw!
+                .Replace("&P", pageNum.ToString(CultureInfo.InvariantCulture))
+                .Replace("&N", totalPages.ToString(CultureInfo.InvariantCulture))
+                .Replace("&D", DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+                .Replace("&T", DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture));
+            // Strip simple Excel style escapes like &B, &I, &U, &L, &C, &R, &Kxxxxxx
+            var sb = new System.Text.StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] == '&' && i + 1 < s.Length)
+                {
+                    char next = s[i + 1];
+                    if (next == '&')
+                    {
+                        sb.Append('&');
+                        i++;
+                        continue;
+                    }
+                    if (next == '"')
+                    {
+                        int endQuote = s.IndexOf('"', i + 2);
+                        if (endQuote > i)
+                        {
+                            i = endQuote;
+                            continue;
+                        }
+                    }
+                    if (next == 'K' && i + 7 < s.Length)
+                    {
+                        i += 7;
+                        continue;
+                    }
+                    if (char.IsLetter(next) || char.IsDigit(next))
+                    {
+                        i++;
+                        continue;
+                    }
+                }
+                sb.Append(s[i]);
+            }
+            return sb.ToString().Trim();
         }
 
         private static List<ISheet> ResolveTargetSheets(IWorkbook workbook, PdfExportOptions options)
@@ -293,13 +431,6 @@ namespace Jxls.Npoi.Pdf
                             var font = style != null ? workbook.GetFontAt(style.FontIndex) : null;
                             bool isBold = font?.IsBold ?? false;
                             bool isItalic = font?.IsItalic ?? false;
-                            string fontKey = (isBold, isItalic) switch
-                            {
-                                (true, true) => "F4",
-                                (true, false) => "F2",
-                                (false, true) => "F3",
-                                _ => "F1"
-                            };
 
                             float rawFontSize = font != null && font.FontHeightInPoints > 0
                                 ? (float)font.FontHeightInPoints
@@ -309,7 +440,7 @@ namespace Jxls.Npoi.Pdf
                             GetFontColor(workbook, font, out float fr, out float fg, out float fb);
 
                             float padX = 2.5f;
-                            float textW = PdfPage.EstimateTextWidth(text, fontSize, isBold);
+                            float textW = page.MeasureTextWidth(text, fontSize, isBold);
                             var align = ResolveHorizontalAlignment(cell, style);
                             float textX = align switch
                             {
@@ -319,7 +450,7 @@ namespace Jxls.Npoi.Pdf
                             };
 
                             float baselineY = yTop + ((cellH + (fontSize * 0.72f)) / 2f);
-                            page.DrawText(text, textX, baselineY, fontKey, fontSize, fr, fg, fb, cellX, yTop, cellW, cellH);
+                            page.DrawText(text, textX, baselineY, isBold, isItalic, fontSize, fr, fg, fb, cellX, yTop, cellW, cellH);
                         }
                     }
                 }
@@ -340,6 +471,9 @@ namespace Jxls.Npoi.Pdf
                 }
             }
 
+            // Track row -> (PdfPage, yTop, rowH) so anchored images can be placed on the exact page
+            var rowPlacements = new Dictionary<int, (PdfPage Page, float YTop, float RowH)>();
+
             for (int r = firstRow; r <= lastRow; r++)
             {
                 float rowH = GetRowHeightPt(r);
@@ -349,6 +483,7 @@ namespace Jxls.Npoi.Pdf
                 }
 
                 RenderRowOnPage(currentPage, r, cursorY, rowH);
+                rowPlacements[r] = (currentPage, cursorY, rowH);
                 cursorY += rowH;
 
                 if (rowBreaks.Contains(r) && r < lastRow)
@@ -356,6 +491,130 @@ namespace Jxls.Npoi.Pdf
                     StartNewPageWithRepeatingHeaders();
                 }
             }
+
+            if (options.IncludeImages)
+            {
+                RenderSheetImages(sheet, writer, colX, colWidths, maxCol, rowPlacements, lastRow);
+            }
+        }
+
+        private static void RenderSheetImages(
+            ISheet sheet,
+            PdfDocumentWriter writer,
+            float[] colX,
+            float[] colWidths,
+            int maxCol,
+            Dictionary<int, (PdfPage Page, float YTop, float RowH)> rowPlacements,
+            int lastRow)
+        {
+            var pictures = ExtractSheetPictures(sheet);
+            if (pictures.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var pic in pictures)
+            {
+                var pdfImg = PdfImageEncoder.TryEncode(pic.Data);
+                if (pdfImg == null)
+                {
+                    continue;
+                }
+
+                int r1 = Math.Max(0, pic.Row1);
+                if (!rowPlacements.TryGetValue(r1, out var startPlacement))
+                {
+                    // Fallback to closest rendered row if image is anchored outside populated rows
+                    if (!rowPlacements.TryGetValue(Math.Min(r1, lastRow), out startPlacement))
+                    {
+                        continue;
+                    }
+                }
+
+                int c1 = Math.Max(0, Math.Min(pic.Col1, maxCol - 1));
+                int c2 = Math.Max(c1 + 1, Math.Min(pic.Col2, maxCol));
+                float imgX = colX[c1];
+                float imgW = Math.Max(16f, colX[c2] - colX[c1]);
+
+                float imgY = startPlacement.YTop;
+                float imgH = startPlacement.RowH;
+                int r2 = Math.Max(r1 + 1, pic.Row2);
+                for (int r = r1 + 1; r < r2; r++)
+                {
+                    if (rowPlacements.TryGetValue(r, out var rp) && ReferenceEquals(rp.Page, startPlacement.Page))
+                    {
+                        imgH += rp.RowH;
+                    }
+                    else
+                    {
+                        imgH += startPlacement.RowH;
+                    }
+                }
+
+                // Preserve aspect ratio within the anchor bounding box
+                if (pdfImg.Width > 0 && pdfImg.Height > 0)
+                {
+                    float aspect = (float)pdfImg.Width / pdfImg.Height;
+                    float boxAspect = imgW / Math.Max(1f, imgH);
+                    if (boxAspect > aspect)
+                    {
+                        imgW = imgH * aspect;
+                    }
+                    else
+                    {
+                        imgH = imgW / aspect;
+                    }
+                }
+
+                string imgKey = writer.RegisterImage(pdfImg);
+                startPlacement.Page.DrawImage(imgKey, imgX, imgY, imgW, imgH);
+            }
+        }
+
+        private static List<(byte[] Data, int Col1, int Row1, int Col2, int Row2)> ExtractSheetPictures(ISheet sheet)
+        {
+            var result = new List<(byte[] Data, int Col1, int Row1, int Col2, int Row2)>();
+            try
+            {
+                if (sheet is XSSFSheet xssfSheet)
+                {
+                    var drawing = xssfSheet.DrawingPatriarch as XSSFDrawing;
+                    if (drawing != null)
+                    {
+                        foreach (var shape in drawing.GetShapes())
+                        {
+                            if (shape is XSSFPicture pic && pic.PictureData?.Data != null)
+                            {
+                                var anchor = pic.ClientAnchor;
+                                if (anchor != null)
+                                {
+                                    result.Add((pic.PictureData.Data, anchor.Col1, anchor.Row1, anchor.Col2, anchor.Row2));
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (sheet is HSSFSheet hssfSheet)
+                {
+                    var patriarch = hssfSheet.DrawingPatriarch as HSSFPatriarch;
+                    if (patriarch != null)
+                    {
+                        foreach (var shape in patriarch.Children)
+                        {
+                            if (shape is HSSFPicture pic && pic.PictureData?.Data != null && pic.ClientAnchor != null)
+                            {
+                                var a = pic.ClientAnchor;
+                                result.Add((pic.PictureData.Data, a.Col1, a.Row1, a.Col2, a.Row2));
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort picture extraction
+            }
+            return result;
         }
 
         private static string FormatCellText(ICell cell, DataFormatter formatter)

@@ -32,6 +32,8 @@ namespace Jxls.Transform.Npoi
         public IWorkbook Workbook { get; protected set; }
         public Stream? OutputStream { get; protected set; }
         public Stream? InputStream { get; set; }
+        public string? OutputPassword { get; set; }
+        public bool UseAgileEncryption { get; set; } = true;
 
         public override bool IsForwardOnly => IsStreaming;
         protected bool IsStreaming => _isSxsff;
@@ -423,7 +425,14 @@ namespace Jxls.Transform.Npoi
             {
                 Workbook.ForceFormulaRecalculation = true;
             }
-            Workbook.Write(OutputStream, leaveOpen: true);
+            if (!string.IsNullOrEmpty(OutputPassword))
+            {
+                WorkbookEncryptionHelper.WriteEncrypted(Workbook, OutputStream, OutputPassword!, UseAgileEncryption);
+            }
+            else
+            {
+                Workbook.Write(OutputStream, leaveOpen: true);
+            }
         }
 
         public override void Dispose()
@@ -537,58 +546,57 @@ namespace Jxls.Transform.Npoi
         public override void AdjustTableSize(CellRef refCell, Size size)
         {
             XSSFWorkbook? xwb = GetXSSFWorkbook();
-            if (size.Height > 0 && xwb != null && refCell.SheetName != null)
+            if (xwb != null && refCell.SheetName != null)
             {
                 ISheet? sheet = xwb.GetSheet(refCell.SheetName);
                 if (sheet is XSSFSheet xssfSheet)
                 {
-                    foreach (XSSFTable table in xssfSheet.GetTables())
-                    {
-                        var areaRef = new AreaRef($"{table.SheetName}!{table.GetCTTable().@ref}");
-                        if (areaRef.Contains(refCell))
-                        {
-                            areaRef.LastCellRef.Row = refCell.Row + size.Height - 1;
-                            table.GetCTTable().@ref = $"{areaRef.FirstCellRef.ToString(true)}:{areaRef.LastCellRef.ToString(true)}";
-                        }
-                    }
+                    // Adjust Excel Tables (ListObject / XSSFTable) including AutoFilter & empty-each safety
+                    TableRangeAdjuster.AdjustTables(xssfSheet, refCell, size, Logger);
 
-                    // Adjust Pivot Table source range when expanding rows (jxlsteam/jxls#419)
-                    try
+                    if (size.Height > 0)
                     {
-                        foreach (var pivotTable in xssfSheet.GetPivotTables())
+                        // Adjust Pivot Table source range when expanding rows (jxlsteam/jxls#419)
+                        try
                         {
-                            var wsSource = pivotTable.GetPivotCacheDefinition()?.GetCTPivotCacheDefinition()?.cacheSource?.worksheetSource;
-                            if (wsSource == null || string.IsNullOrEmpty(wsSource.@ref))
+                            foreach (var pivotTable in xssfSheet.GetPivotTables())
                             {
-                                continue;
-                            }
-                            string pivotSheet = string.IsNullOrEmpty(wsSource.sheet) ? refCell.SheetName : wsSource.sheet;
-                            var sourceArea = new AreaRef($"{pivotSheet}!{wsSource.@ref}");
-                            if (sourceArea.Contains(refCell))
-                            {
-                                sourceArea.LastCellRef.Row = refCell.Row + size.Height - 1;
-                                wsSource.@ref = $"{sourceArea.FirstCellRef.ToString(true)}:{sourceArea.LastCellRef.ToString(true)}";
+                                var wsSource = pivotTable.GetPivotCacheDefinition()?.GetCTPivotCacheDefinition()?.cacheSource?.worksheetSource;
+                                if (wsSource == null || string.IsNullOrEmpty(wsSource.@ref))
+                                {
+                                    continue;
+                                }
+                                string pivotSheet = string.IsNullOrEmpty(wsSource.sheet) ? refCell.SheetName : wsSource.sheet;
+                                var sourceArea = new AreaRef($"{pivotSheet}!{wsSource.@ref}");
+                                if (sourceArea.Contains(refCell))
+                                {
+                                    sourceArea.LastCellRef.Row = refCell.Row + size.Height - 1;
+                                    wsSource.@ref = $"{sourceArea.FirstCellRef.ToString(true)}:{sourceArea.LastCellRef.ToString(true)}";
+                                }
                             }
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Warn(ex, $"Unable to adjust pivot table source range on sheet '{refCell.SheetName}'");
-                    }
+                        catch (Exception ex)
+                        {
+                            Logger.Warn(ex, $"Unable to adjust pivot table source range on sheet '{refCell.SheetName}'");
+                        }
 
-                    // Adjust chart series ranges (<c:f>) when rows expand inside a chart source
-                    ChartAndNameRangeAdjuster.AdjustChartRanges(xssfSheet, refCell, size, Logger);
+                        // Adjust chart series ranges (<c:f>) when rows expand inside a chart source
+                        ChartAndNameRangeAdjuster.AdjustChartRanges(xssfSheet, refCell, size, Logger);
 
-                    // Adjust existing AutoFilter range when rows expand inside or directly below the filter header
-                    AdjustAutoFilterRange(xssfSheet, refCell, size);
+                        // Adjust existing AutoFilter range when rows expand inside or directly below the filter header
+                        AdjustAutoFilterRange(xssfSheet, refCell, size);
+                    }
                 }
                 else
                 {
                     Logger.Error($"Can not access sheet '{refCell.SheetName}'");
                 }
 
-                // Adjust workbook named ranges (IName) when rows expand inside a named range
-                ChartAndNameRangeAdjuster.AdjustNamedRanges(xwb, refCell, size, Logger);
+                if (size.Height > 0)
+                {
+                    // Adjust workbook named ranges (IName) when rows expand inside a named range
+                    ChartAndNameRangeAdjuster.AdjustNamedRanges(xwb, refCell, size, Logger);
+                }
             }
         }
 

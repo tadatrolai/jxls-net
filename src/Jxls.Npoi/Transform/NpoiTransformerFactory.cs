@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Jxls.Builder;
+using Jxls.Common;
 using Jxls.Logging;
 using Jxls.Util;
 using NPOI.SS.UserModel;
@@ -10,6 +11,10 @@ namespace Jxls.Transform.Npoi
 {
     public class NpoiTransformerFactory : IJxlsTransformerFactory
     {
+        public string? TemplatePassword { get; set; }
+        public string? OutputPassword { get; set; }
+        public bool UseAgileEncryption { get; set; } = true;
+
         public ITransformer Create(
             Stream template,
             Stream outputStream,
@@ -17,7 +22,7 @@ namespace Jxls.Transform.Npoi
             IList<ITemplateProcessor> templatePreprocessors,
             IJxlsLogger logger)
         {
-            IWorkbook workbook = OpenWorkbook(template);
+            IWorkbook workbook = OpenWorkbook(template, TemplatePassword);
             foreach (var tp in templatePreprocessors)
             {
                 tp.Process(workbook, streaming, logger);
@@ -25,14 +30,23 @@ namespace Jxls.Transform.Npoi
             ITransformer transformer = CreateTransformer(workbook, streaming);
             transformer.Logger = logger;
             transformer.SetOutputStream(outputStream);
+            if (transformer is NpoiTransformer npoiTransformer && !string.IsNullOrEmpty(OutputPassword))
+            {
+                npoiTransformer.OutputPassword = OutputPassword;
+                npoiTransformer.UseAgileEncryption = UseAgileEncryption;
+            }
             return transformer;
         }
 
-        public static IWorkbook OpenWorkbook(Stream template)
+        public static IWorkbook OpenWorkbook(Stream template, string? password = null)
         {
             try
             {
-                return WorkbookFactory.Create(template);
+                return WorkbookEncryptionHelper.OpenWorkbook(template, password);
+            }
+            catch (JxlsException)
+            {
+                throw;
             }
             catch (Exception e)
             {

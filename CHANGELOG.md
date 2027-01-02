@@ -5,6 +5,22 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.1.0] - 2027-01-02
+
+### Added
+- **PDF v2 — Unicode TrueType Fonts, Embedded Images, Watermarks & Print Headers/Footers (`Jxls.Npoi.Pdf`)**:
+  - Pure-managed TrueType (`TTF`) parser (`TrueTypeFontParser`) embedding Type0 `CIDFontType2` + `/Identity-H` + `/ToUnicode` CMap for full Vietnamese, CJK, Cyrillic, and Unicode text without `System.Drawing` or SkiaSharp. Auto-discovers system Unicode fonts (`AutoDiscoverSystemUnicodeFont = true`) or accepts custom `FontFilePath` / `FontStream`, while keeping pure-ASCII reports compact.
+  - Pure-managed JPEG (`/DCTDecode`) and PNG (`/FlateDecode` + `/SMask` alpha) XObject image renderer (`PdfImageEncoder`) drawing Excel pictures, `jx:image`, `jx:qr`, and `jx:barcode` at their sheet anchor coordinates.
+  - Diagonal PDF page watermarks (`PdfExportOptions.WatermarkText`) and Excel print header/footer rendering (`&P`, `&N`, `&D`).
+- **Workbook AES Encryption & Password-Protected `.xlsx` Open/Save (`WorkbookEncryptionHelper` in `Jxls.Npoi`)**:
+  - `.WithTemplatePassword(string password)` decrypts password-protected `.xlsx` templates (Agile/Standard OOXML encryption).
+  - `.WithEncryption(string password, bool useAgileEncryption = true)` encrypts output `.xlsx` workbooks (compatible with both standard `XSSF` and streaming `SXSSF`).
+- **Excel Table (`ListObject` / `XSSFTable`) Auto-Expansion (`TableRangeAdjuster`)**:
+  - Automatically expands both `CT_Table.@ref` and `CT_Table.autoFilter.@ref` vertically and horizontally when `jx:each` grows rows/columns, accounts for `totalsRowCount`, and preserves at least 1 valid data row when `jx:each` renders 0 items so Excel never triggers a repair dialog.
+- **Dynamic Conditional Styling (`jx:style`) & Pure-Managed `.WithAutoFitColumns()`**:
+  - `StyleCommand` (`jx:style`) registered by default in `JxlsNpoiTemplateFillerBuilder` and `JxlsTemplateValidator`, supporting expression-evaluated `bg`, `fontColor`, `bold`, `italic`, `underline`, `dataFormat`, and `condition` with per-workbook style & font deduplication caching (avoiding Excel's 64,000 style limit).
+  - `.WithAutoFitColumns(minWidthChars, maxWidthChars, paddingChars, sheetNames)` (`AutoFitColumnsPreWriteAction`) estimates column widths using pure-managed character metrics (including CJK wide chars and bold/font-size scaling) with zero `System.Drawing` dependency.
+
 ## [4.0.1] - 2027-01-02
 
 ### Changed

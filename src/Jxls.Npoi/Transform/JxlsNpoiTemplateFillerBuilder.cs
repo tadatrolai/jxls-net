@@ -6,16 +6,19 @@ namespace Jxls.Transform.Npoi
 {
     public class JxlsNpoiTemplateFillerBuilder : JxlsTemplateFillerBuilder<JxlsNpoiTemplateFillerBuilder>
     {
+        private readonly NpoiTransformerFactory _transformerFactory = new();
+
         public JxlsNpoiTemplateFillerBuilder()
         {
             WithLogger(new PoiExceptionLogger());
-            WithTransformerFactory(new NpoiTransformerFactory());
+            WithTransformerFactory(_transformerFactory);
             WithCommand(ImageCommand.CommandName, typeof(ImageCommand));
             WithCommand(MergeCellsCommand.CommandName, typeof(MergeCellsCommand));
             WithCommand(AutoRowHeightCommand.CommandName, typeof(AutoRowHeightCommand));
             WithCommand(AreaColumnMergeCommand.CommandName, typeof(AreaColumnMergeCommand));
             WithCommand(PageBreakCommand.CommandName, typeof(PageBreakCommand));
             WithCommand(CommentCommand.CommandName, typeof(CommentCommand));
+            WithCommand(StyleCommand.CommandName, typeof(StyleCommand));
             WithSheetCreator(new NpoiSheetCreator());
         }
 
@@ -78,5 +81,36 @@ namespace Jxls.Transform.Npoi
         /// </summary>
         public JxlsNpoiTemplateFillerBuilder WithAutoFilter(string rangeRef, params string[] sheetNames)
             => WithPreWriteAction(new AutoFilterPreWriteAction(rangeRef, sheetNames));
+
+        /// <summary>
+        /// Sets the password used to decrypt a password-protected <c>.xlsx</c> template workbook.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithTemplatePassword(string password)
+        {
+            _transformerFactory.TemplatePassword = password;
+            return this;
+        }
+
+        /// <summary>
+        /// Encrypts the generated <c>.xlsx</c> output workbook with <paramref name="password"/> using
+        /// OOXML Agile (AES) or Standard encryption so Microsoft Excel prompts for a password on open.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithEncryption(string password, bool useAgileEncryption = true)
+        {
+            _transformerFactory.OutputPassword = password;
+            _transformerFactory.UseAgileEncryption = useAgileEncryption;
+            return this;
+        }
+
+        /// <summary>
+        /// Automatically sizes columns using a pure-managed character-metric width estimator (zero
+        /// <c>System.Drawing</c> / SkiaSharp dependency; works identically on Windows, Linux, and Docker).
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithAutoFitColumns(
+            double minWidthChars = 8.0,
+            double maxWidthChars = 60.0,
+            double paddingChars = 2.5,
+            params string[] sheetNames)
+            => WithPreWriteAction(new AutoFitColumnsPreWriteAction(minWidthChars, maxWidthChars, paddingChars, sheetNames));
     }
 }
