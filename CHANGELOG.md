@@ -5,6 +5,25 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.0] - 2027-01-02
+
+### Added
+- **Multi-Format Export Engine (`Jxls.Npoi.Export` & `Jxls.Cli`)**:
+  - `NpoiHtmlExporter` (`BuildAndFillToHtml`) exporting styled HTML5 tables preserving merged cells (`colspan`/`rowspan`), fill colors, fonts, alignment, and XSS-safe HTML encoding.
+  - `NpoiCsvExporter` (`BuildAndFillToCsv`) with RFC 4180 quoting, custom delimiter, and UTF-8 BOM support.
+  - `NpoiJsonExporter` (`BuildAndFillToJson`) exporting header-mapped typed JSON arrays (numbers, booleans, ISO-8601 dates, strings).
+  - `NpoiMarkdownExporter` (`BuildAndFillToMarkdown`) exporting GFM Markdown tables with alignment hints and pipe escaping.
+  - Added `--format xlsx|html|csv|json|md` (and extension auto-detection) to `jxls fill` CLI.
+- **Workbook Merge, Split & Batch-to-ZIP (`JxlsWorkbookComposer` in `Jxls.Npoi.Composition`)**:
+  - `Merge` / `MergeToBytes`: combines multiple `.xlsx`/`.xls` workbooks into one master workbook with sheet-name deduplication, style caching, merged regions, and column/row dimensions.
+  - `SplitBySheet` & `SplitToZip`: splits multi-sheet workbooks into individual `.xlsx` files or streams directly into a `.zip` archive.
+- **Zero-Buffering Streaming Data Binding (`DataReaderContextExtensions` & `JxlsTemplateFillerAsyncExtensions`)**:
+  - `IDataReader.AsJxlsEnumerable()` / `PutDataReader(...)` and `FillFromDataReaderAsync(...)` stream `DbDataReader` rows directly into `SXSSF` without materializing a `DataTable`.
+  - `IAsyncEnumerable<T>.AsJxlsStreamingEnumerable()` / `PutAsyncEnumerable(...)` and `FillStreamingAsync(...)` stream async sequences with cooperative `CancellationToken` checks on every item.
+- **Dynamic Data Validation (`jx:validation`) & Document Properties (`.WithDocumentProperties(...)`)**:
+  - `ValidationCommand` (`jx:validation`) registered by default in `JxlsNpoiTemplateFillerBuilder` and `JxlsTemplateValidator`: supports `list`, `whole`, `decimal`, `date`, `textLength`, `custom`, auto-spills long dropdown lists (> 255 chars) to a hidden `_jxls_dv` sheet with per-workbook deduplication, and auto-adjusts relative row refs in formulas (`=INDIRECT(A2)` -> `=INDIRECT(A3)`...).
+  - `DocumentPropertiesPreWriteAction` (`.WithDocumentProperties(...)`) populates OOXML Core, Extended, and Custom properties (`Title`, `Author`, `Subject`, `Company`, `CustomProperties`).
+
 ## [4.1.0] - 2027-01-02
 
 ### Added

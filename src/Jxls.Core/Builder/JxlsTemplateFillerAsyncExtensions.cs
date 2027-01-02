@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
+using Jxls.Common;
 
 namespace Jxls.Builder
 {
@@ -61,6 +63,56 @@ namespace Jxls.Builder
 
             await filler.FillAsync(data, output, cancellationToken).ConfigureAwait(false);
         }
+
+        /// <summary>
+        /// Streams an <see cref="IAsyncEnumerable{T}"/> directly into <paramref name="itemsKey"/> without
+        /// materializing an intermediate <see cref="List{T}"/> in memory (ideal for <c>SXSSF</c> streaming exports).
+        /// </summary>
+        public static Task FillStreamingAsync<T>(
+            this JxlsTemplateFiller filler,
+            string itemsKey,
+            IAsyncEnumerable<T> items,
+            IJxlsOutput output,
+            IDictionary<string, object?>? extraData = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (filler == null) throw new ArgumentNullException(nameof(filler));
+            if (string.IsNullOrEmpty(itemsKey)) throw new ArgumentException("Items key cannot be null or empty.", nameof(itemsKey));
+            if (items == null) throw new ArgumentNullException(nameof(items));
+            if (output == null) throw new ArgumentNullException(nameof(output));
+
+            var data = extraData != null
+                ? new Dictionary<string, object?>(extraData)
+                : new Dictionary<string, object?>();
+            data.PutAsyncEnumerable(itemsKey, items, cancellationToken);
+
+            return filler.FillAsync(data, output, cancellationToken);
+        }
 #endif
+
+        /// <summary>
+        /// Streams an <see cref="IDataReader"/> (e.g. <c>DbDataReader</c>) directly into <paramref name="itemsKey"/>
+        /// without materializing a <see cref="DataTable"/> in memory.
+        /// </summary>
+        public static Task FillFromDataReaderAsync(
+            this JxlsTemplateFiller filler,
+            string itemsKey,
+            IDataReader reader,
+            IJxlsOutput output,
+            IDictionary<string, object?>? extraData = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (filler == null) throw new ArgumentNullException(nameof(filler));
+            if (string.IsNullOrEmpty(itemsKey)) throw new ArgumentException("Items key cannot be null or empty.", nameof(itemsKey));
+            if (reader == null) throw new ArgumentNullException(nameof(reader));
+            if (output == null) throw new ArgumentNullException(nameof(output));
+
+            var data = extraData != null
+                ? new Dictionary<string, object?>(extraData)
+                : new Dictionary<string, object?>();
+            data.PutDataReader(itemsKey, reader, cancellationToken);
+
+            return filler.FillAsync(data, output, cancellationToken);
+        }
     }
 }

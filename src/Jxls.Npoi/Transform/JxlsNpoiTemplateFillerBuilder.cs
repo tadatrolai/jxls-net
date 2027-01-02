@@ -1,3 +1,4 @@
+using System;
 using Jxls.Builder;
 using Jxls.Command.Npoi;
 using Jxls.Common;
@@ -19,6 +20,7 @@ namespace Jxls.Transform.Npoi
             WithCommand(PageBreakCommand.CommandName, typeof(PageBreakCommand));
             WithCommand(CommentCommand.CommandName, typeof(CommentCommand));
             WithCommand(StyleCommand.CommandName, typeof(StyleCommand));
+            WithCommand(ValidationCommand.CommandName, typeof(ValidationCommand));
             WithSheetCreator(new NpoiSheetCreator());
         }
 
@@ -112,5 +114,17 @@ namespace Jxls.Transform.Npoi
             double paddingChars = 2.5,
             params string[] sheetNames)
             => WithPreWriteAction(new AutoFitColumnsPreWriteAction(minWidthChars, maxWidthChars, paddingChars, sheetNames));
+
+        /// <summary>
+        /// Sets OOXML Core, Extended, and Custom document properties (Title, Author, Company, Custom key-values)
+        /// on the generated <c>.xlsx</c> workbook.
+        /// </summary>
+        public JxlsNpoiTemplateFillerBuilder WithDocumentProperties(Action<JxlsDocumentProperties> configure)
+        {
+            if (configure == null) throw new ArgumentNullException(nameof(configure));
+            var props = new JxlsDocumentProperties();
+            configure(props);
+            return WithPreWriteAction(new DocumentPropertiesPreWriteAction(props));
+        }
     }
 }

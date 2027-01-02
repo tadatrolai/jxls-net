@@ -37,7 +37,8 @@ namespace Jxls.Validation.Npoi
             AreaColumnMergeCommand.CommandName,
             PageBreakCommand.CommandName,
             CommentCommand.CommandName,
-            StyleCommand.CommandName
+            StyleCommand.CommandName,
+            ValidationCommand.CommandName
         };
 
         /// <summary>

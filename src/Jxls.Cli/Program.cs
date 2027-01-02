@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using Jxls.Common;
+using Jxls.Npoi.Export;
 using Jxls.Transform.Npoi;
 using Jxls.Validation.Npoi;
 
@@ -133,6 +134,7 @@ namespace Jxls.Cli
             string templatePath = args[0];
             string? dataPath = null;
             string? outputPath = null;
+            string? format = null;
 
             for (int i = 1; i < args.Length; i++)
             {
@@ -143,6 +145,9 @@ namespace Jxls.Cli
                         break;
                     case "--out" or "-o" when i + 1 < args.Length:
                         outputPath = args[++i];
+                        break;
+                    case "--format" or "-f" when i + 1 < args.Length:
+                        format = args[++i].Trim().ToLowerInvariant();
                         break;
                     default:
                         return Fail(stderr, $"Unknown option '{args[i]}'.", 2);
@@ -167,9 +172,29 @@ namespace Jxls.Cli
                 string json = File.ReadAllText(dataPath);
                 var data = JsonContextExtensions.ParseJsonObject(json);
 
-                JxlsNpoiTemplateFillerBuilder.NewInstance()
-                    .WithTemplate(templatePath)
-                    .BuildAndFill(data, outputPath);
+                string resolvedFormat = format ?? Path.GetExtension(outputPath).TrimStart('.').ToLowerInvariant();
+                var builder = JxlsNpoiTemplateFillerBuilder.NewInstance().WithTemplate(templatePath);
+
+                switch (resolvedFormat)
+                {
+                    case "html" or "htm":
+                        File.WriteAllText(outputPath, builder.BuildAndFillToHtml(data), System.Text.Encoding.UTF8);
+                        break;
+                    case "csv":
+                        File.WriteAllText(outputPath, builder.BuildAndFillToCsv(data), new System.Text.UTF8Encoding(true));
+                        break;
+                    case "json":
+                        File.WriteAllText(outputPath, builder.BuildAndFillToJson(data), System.Text.Encoding.UTF8);
+                        break;
+                    case "md" or "markdown":
+                        File.WriteAllText(outputPath, builder.BuildAndFillToMarkdown(data), System.Text.Encoding.UTF8);
+                        break;
+                    case "xlsx" or "xls" or "":
+                        builder.BuildAndFill(data, outputPath);
+                        break;
+                    default:
+                        return Fail(stderr, $"Unsupported --format '{resolvedFormat}'. Supported: xlsx, html, csv, json, md.", 2);
+                }
 
                 stdout.WriteLine($"Generated: {outputPath}");
                 return 0;
@@ -186,7 +211,7 @@ namespace Jxls.Cli
             stdout.WriteLine();
             stdout.WriteLine("Usage:");
             stdout.WriteLine("  jxls validate <template.xlsx> [--data sample.json] [--extra-commands qr,barcode] [--json] [--allow-no-area]");
-            stdout.WriteLine("  jxls fill <template.xlsx> --data <data.json> --out <output.xlsx>");
+            stdout.WriteLine("  jxls fill <template.xlsx> --data <data.json> --out <output.xlsx|html|csv|json|md> [--format xlsx|html|csv|json|md]");
             stdout.WriteLine("  jxls --version | --help");
         }
 
