@@ -66,6 +66,9 @@ namespace Jxls.Npoi.Calculation
             var evaluator = workbook.GetCreationHelper().CreateFormulaEvaluator();
             evaluator.ClearAllCachedResultValues();
 
+            // Resolve Excel Table structured references (e.g. SalesTable[Amount], [@Qty]) into A1 ranges
+            StructuredReferenceResolver.ResolveWorkbook(workbook);
+
             if (options.RegisterModernPolyfills)
             {
                 DynamicArrayEvaluator.EvaluateWorkbook(workbook, options);

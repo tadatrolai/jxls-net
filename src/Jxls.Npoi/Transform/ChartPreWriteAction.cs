@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Jxls.Command.Npoi;
 using Jxls.Common;
+using NPOI.OpenXmlFormats.Dml.Chart;
 using NPOI.SS.UserModel;
 using NPOI.SS.Util;
 using NPOI.XDDF.UserModel.Chart;
@@ -86,7 +87,20 @@ namespace Jxls.Transform.Npoi
                     continue;
                 }
 
-                PlotChart(chart, def.ChartType, catSheet, catRange, resolvedSeries);
+                var resolvedSecondary = new List<(XSSFSheet Sheet, CellRangeAddress Range, string? Title)>();
+                for (int i = 0; i < def.SecondarySeriesRanges.Count; i++)
+                {
+                    var (serSheet, serRange) = ResolveExpandedRange(
+                        npoiTransformer, xssfWorkbook, def.SecondarySeriesRanges[i], def.SourceSheetName, def.AnchorSheetName);
+                    if (serSheet != null && serRange != null)
+                    {
+                        string? serTitle = i < def.SecondarySeriesTitles.Count ? def.SecondarySeriesTitles[i] : null;
+                        resolvedSecondary.Add((serSheet, serRange, serTitle));
+                    }
+                }
+
+                PlotChart(chart, def, catSheet, catRange, resolvedSeries, resolvedSecondary);
+                ApplyChartDecorations(chart, def);
             }
         }
 
@@ -109,11 +123,13 @@ namespace Jxls.Transform.Npoi
 
         private static void PlotChart(
             XSSFChart chart,
-            string chartType,
+            ChartDefinition def,
             XSSFSheet? catSheet,
             CellRangeAddress? catRange,
-            List<(XSSFSheet Sheet, CellRangeAddress Range, string? Title)> seriesList)
+            List<(XSSFSheet Sheet, CellRangeAddress Range, string? Title)> seriesList,
+            List<(XSSFSheet Sheet, CellRangeAddress Range, string? Title)> secondarySeriesList)
         {
+            string chartType = def.ChartType;
             bool isScatter = string.Equals(chartType, "scatter", StringComparison.OrdinalIgnoreCase);
             bool isNumericCategory = isScatter || IsRangeNumeric(catSheet, catRange);
 
@@ -121,8 +137,9 @@ namespace Jxls.Transform.Npoi
             {
                 PlotTypedChart<double>(
                     chart,
-                    chartType,
+                    def,
                     seriesList,
+                    secondarySeriesList,
                     () => (catSheet != null && catRange != null)
                         ? XDDFDataSourcesFactory.FromNumericCellRange(catSheet, catRange)
                         : XDDFDataSourcesFactory.FromArray(
@@ -134,8 +151,9 @@ namespace Jxls.Transform.Npoi
             {
                 PlotTypedChart<string>(
                     chart,
-                    chartType,
+                    def,
                     seriesList,
+                    secondarySeriesList,
                     () => (catSheet != null && catRange != null)
                         ? XDDFDataSourcesFactory.FromStringCellRange(catSheet, catRange)
                         : XDDFDataSourcesFactory.FromArray(
@@ -147,13 +165,60 @@ namespace Jxls.Transform.Npoi
 
         private static void PlotTypedChart<TCat>(
             XSSFChart chart,
-            string chartType,
+            ChartDefinition def,
             List<(XSSFSheet Sheet, CellRangeAddress Range, string? Title)> seriesList,
+            List<(XSSFSheet Sheet, CellRangeAddress Range, string? Title)> secondarySeriesList,
             Func<IXDDFDataSource<TCat>> createCategories)
         {
+            string chartType = def.ChartType;
             bool isPie = string.Equals(chartType, "pie", StringComparison.OrdinalIgnoreCase) ||
                          string.Equals(chartType, "pie3d", StringComparison.OrdinalIgnoreCase);
+            bool isDoughnut = string.Equals(chartType, "doughnut", StringComparison.OrdinalIgnoreCase);
+            bool isRadar = string.Equals(chartType, "radar", StringComparison.OrdinalIgnoreCase);
             bool isScatter = string.Equals(chartType, "scatter", StringComparison.OrdinalIgnoreCase);
+            bool isCombo = string.Equals(chartType, "combo", StringComparison.OrdinalIgnoreCase);
+
+            var categories = createCategories();
+
+            if (isCombo)
+            {
+                var xAxis = chart.CreateCategoryAxis(AxisPosition.Bottom);
+                var leftYAxis = chart.CreateValueAxis(AxisPosition.Left);
+                leftYAxis.Crosses = AxisCrosses.AutoZero;
+
+                var primaryData = chart.CreateData<TCat, double>(ChartTypes.BAR, xAxis, leftYAxis);
+                if (primaryData is XDDFBarChartData<TCat, double> primaryBar)
+                {
+                    primaryBar.BarDirection = BarDirection.Col;
+                    ApplyBarStacking(primaryBar, def.Stacking);
+                }
+
+                foreach (var (serSheet, serRange, serTitle) in seriesList)
+                {
+                    var values = XDDFDataSourcesFactory.FromNumericCellRange(serSheet, serRange);
+                    var series = primaryData.AddSeries(categories, values);
+                    ApplySeriesTitle(series, serSheet, serRange, serTitle);
+                }
+                chart.Plot(primaryData);
+
+                if (secondarySeriesList.Count > 0)
+                {
+                    var rightYAxis = chart.CreateValueAxis(AxisPosition.Right);
+                    rightYAxis.Crosses = AxisCrosses.Max;
+                    var secType = string.Equals(def.SecondaryChartType, "area", StringComparison.OrdinalIgnoreCase)
+                        ? ChartTypes.AREA
+                        : ChartTypes.LINE;
+                    var secData = chart.CreateData<TCat, double>(secType, xAxis, rightYAxis);
+                    foreach (var (serSheet, serRange, serTitle) in secondarySeriesList)
+                    {
+                        var values = XDDFDataSourcesFactory.FromNumericCellRange(serSheet, serRange);
+                        var series = secData.AddSeries(categories, values);
+                        ApplySeriesTitle(series, serSheet, serRange, serTitle);
+                    }
+                    chart.Plot(secData);
+                }
+                return;
+            }
 
             XDDFChartData<TCat, double> data;
             if (isPie)
@@ -162,6 +227,17 @@ namespace Jxls.Transform.Npoi
                     ? ChartTypes.PIE3D
                     : ChartTypes.PIE;
                 data = chart.CreateData<TCat, double>(pieType, null, null);
+            }
+            else if (isDoughnut)
+            {
+                // NPOI XDDF ChartTypes lacks DOUGHNUT; plot as PIE then convert CT_PieChart -> CT_DoughnutChart
+                data = chart.CreateData<TCat, double>(ChartTypes.PIE, null, null);
+            }
+            else if (isRadar)
+            {
+                var xAxis = chart.CreateCategoryAxis(AxisPosition.Bottom);
+                var yAxis = chart.CreateValueAxis(AxisPosition.Left);
+                data = chart.CreateData<TCat, double>(ChartTypes.RADAR, xAxis, yAxis);
             }
             else if (isScatter)
             {
@@ -193,10 +269,10 @@ namespace Jxls.Transform.Npoi
                     barData.BarDirection = string.Equals(chartType, "bar", StringComparison.OrdinalIgnoreCase)
                         ? BarDirection.Bar
                         : BarDirection.Col;
+                    ApplyBarStacking(barData, def.Stacking);
                 }
             }
 
-            var categories = createCategories();
             foreach (var (serSheet, serRange, serTitle) in seriesList)
             {
                 var values = XDDFDataSourcesFactory.FromNumericCellRange(serSheet, serRange);
@@ -205,6 +281,114 @@ namespace Jxls.Transform.Npoi
             }
 
             chart.Plot(data);
+        }
+
+        private static void ApplyBarStacking<TCat>(XDDFBarChartData<TCat, double> barData, string stacking)
+        {
+            if (string.Equals(stacking, "stacked", StringComparison.OrdinalIgnoreCase))
+            {
+                barData.BarGrouping = BarGrouping.Stacked;
+            }
+            else if (string.Equals(stacking, "percentstacked", StringComparison.OrdinalIgnoreCase))
+            {
+                barData.BarGrouping = BarGrouping.PercentStacked;
+            }
+            else
+            {
+                barData.BarGrouping = BarGrouping.Clustered;
+            }
+        }
+
+        private static void ApplyChartDecorations(XSSFChart chart, ChartDefinition def)
+        {
+            var plot = chart.GetCTChart()?.plotArea;
+            if (plot == null) return;
+
+            if (string.Equals(def.ChartType, "doughnut", StringComparison.OrdinalIgnoreCase) &&
+                plot.pieChart != null && plot.pieChart.Count > 0)
+            {
+                var pc = plot.pieChart[0];
+                plot.doughnutChart ??= new List<CT_DoughnutChart>();
+                plot.doughnutChart.Add(new CT_DoughnutChart
+                {
+                    varyColors = pc.varyColors,
+                    ser = pc.ser,
+                    dLbls = pc.dLbls,
+                    holeSize = new CT_HoleSize { val = 50 }
+                });
+                plot.pieChart.Clear();
+            }
+
+            bool showVal = string.Equals(def.ShowDataLabels, "value", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(def.ShowDataLabels, "true", StringComparison.OrdinalIgnoreCase);
+            bool showPct = string.Equals(def.ShowDataLabels, "percent", StringComparison.OrdinalIgnoreCase);
+            bool wantLabels = showVal || showPct;
+
+            bool wantTrendline = string.Equals(def.Trendline, "linear", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(def.Trendline, "movingavg", StringComparison.OrdinalIgnoreCase);
+            var trendType = string.Equals(def.Trendline, "movingavg", StringComparison.OrdinalIgnoreCase)
+                ? ST_TrendlineType.movingAvg
+                : ST_TrendlineType.linear;
+
+            if (!wantLabels && !wantTrendline) return;
+
+            if (plot.barChart != null)
+            {
+                foreach (var bc in plot.barChart)
+                {
+                    if (wantLabels) bc.dLbls = BuildDataLabels(showVal, showPct);
+                    if (wantTrendline && bc.ser != null && bc.ser.Count > 0)
+                    {
+                        bc.ser[0].trendline ??= new List<CT_Trendline>();
+                        bc.ser[0].trendline.Add(new CT_Trendline { trendlineType = new CT_TrendlineType { val = trendType } });
+                    }
+                }
+            }
+
+            if (plot.lineChart != null)
+            {
+                foreach (var lc in plot.lineChart)
+                {
+                    if (wantLabels) lc.dLbls = BuildDataLabels(showVal, showPct);
+                    if (wantTrendline && lc.ser != null && lc.ser.Count > 0)
+                    {
+                        lc.ser[0].trendline ??= new List<CT_Trendline>();
+                        lc.ser[0].trendline.Add(new CT_Trendline { trendlineType = new CT_TrendlineType { val = trendType } });
+                    }
+                }
+            }
+
+            if (plot.pieChart != null && wantLabels)
+            {
+                foreach (var pc in plot.pieChart) pc.dLbls = BuildDataLabels(showVal, showPct);
+            }
+
+            if (plot.doughnutChart != null && wantLabels)
+            {
+                foreach (var dc in plot.doughnutChart) dc.dLbls = BuildDataLabels(showVal, showPct);
+            }
+
+            if (plot.areaChart != null && wantLabels)
+            {
+                foreach (var ac in plot.areaChart) ac.dLbls = BuildDataLabels(showVal, showPct);
+            }
+
+            if (plot.radarChart != null && wantLabels)
+            {
+                foreach (var rc in plot.radarChart) rc.dLbls = BuildDataLabels(showVal, showPct);
+            }
+        }
+
+        private static CT_DLbls BuildDataLabels(bool showVal, bool showPct)
+        {
+            return new CT_DLbls
+            {
+                showVal = new CT_Boolean { val = showVal ? 1 : 0 },
+                showPercent = new CT_Boolean { val = showPct ? 1 : 0 },
+                showCatName = new CT_Boolean { val = 0 },
+                showSerName = new CT_Boolean { val = 0 },
+                showLegendKey = new CT_Boolean { val = 0 }
+            };
         }
 
         private static bool IsRangeNumeric(XSSFSheet? sheet, CellRangeAddress? range)

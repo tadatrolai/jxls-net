@@ -388,16 +388,20 @@ namespace Jxls.Npoi.Export
             }
 
             double bottomPad = chart.HasLegend ? 38.0 : 24.0;
-            double leftPad = chart.Kind == ChartKind.Pie ? 16.0 : 42.0;
-            double rightPad = 16.0;
+            double leftPad = (chart.Kind == ChartKind.Pie || chart.Kind == ChartKind.Doughnut || chart.Kind == ChartKind.Radar) ? 16.0 : 42.0;
+            double rightPad = chart.Kind == ChartKind.Combo ? 42.0 : 16.0;
             double plotX = x + leftPad;
             double plotY = y + topPad;
             double plotW = Math.Max(40.0, w - leftPad - rightPad);
             double plotH = Math.Max(40.0, h - topPad - bottomPad);
 
-            if (chart.Kind == ChartKind.Pie)
+            if (chart.Kind == ChartKind.Pie || chart.Kind == ChartKind.Doughnut)
             {
-                AppendSvgPieChart(sb, chart.Series[0], plotX, plotY, plotW, plotH, safeFont);
+                AppendSvgPieChart(sb, chart.Series[0], plotX, plotY, plotW, plotH, safeFont, isDoughnut: chart.Kind == ChartKind.Doughnut);
+            }
+            else if (chart.Kind == ChartKind.Radar)
+            {
+                AppendSvgRadarChart(sb, chart, plotX, plotY, plotW, plotH);
             }
             else if (chart.Kind == ChartKind.Bar)
             {
@@ -412,7 +416,7 @@ namespace Jxls.Npoi.Export
             {
                 double legendY = y + h - 10.0;
                 double legendX = x + 16.0;
-                var labels = chart.Kind == ChartKind.Pie
+                var labels = (chart.Kind == ChartKind.Pie || chart.Kind == ChartKind.Doughnut)
                     ? chart.Series[0].Categories
                     : chart.Series.Select(s => s.Name).ToList();
 
@@ -433,7 +437,7 @@ namespace Jxls.Npoi.Export
             sb.Append("</g>");
         }
 
-        private static void AppendSvgPieChart(StringBuilder sb, ExtractedChartSeries series, double px, double py, double pw, double ph, string safeFont)
+        private static void AppendSvgPieChart(StringBuilder sb, ExtractedChartSeries series, double px, double py, double pw, double ph, string safeFont, bool isDoughnut = false)
         {
             double total = series.Values.Where(v => v > 0).Sum();
             if (total <= 0) return;
@@ -468,6 +472,54 @@ namespace Jxls.Npoi.Export
                         cx, cy, x1, y1, radius, largeArc, x2, y2, color);
                 }
                 angle = endAngle;
+            }
+
+            if (isDoughnut)
+            {
+                sb.AppendFormat(CultureInfo.InvariantCulture,
+                    "<circle cx=\"{0:0.##}\" cy=\"{1:0.##}\" r=\"{2:0.##}\" fill=\"#FFFFFF\"/>",
+                    cx, cy, radius * 0.48);
+            }
+        }
+
+        private static void AppendSvgRadarChart(StringBuilder sb, ExtractedChart chart, double px, double py, double pw, double ph)
+        {
+            int count = chart.Series.Max(s => s.Values.Count);
+            if (count < 3) return;
+            double maxVal = chart.Series.SelectMany(s => s.Values).DefaultIfEmpty(1).Max();
+            if (maxVal <= 0) maxVal = 1.0;
+
+            double cx = px + (pw / 2.0);
+            double cy = py + (ph / 2.0);
+            double radius = Math.Max(14.0, (Math.Min(pw, ph) / 2.0) - 10.0);
+
+            for (int ring = 1; ring <= 3; ring++)
+            {
+                double rr = radius * ring / 3.0;
+                var pts = new StringBuilder();
+                for (int i = 0; i < count; i++)
+                {
+                    double a = -Math.PI / 2.0 + (Math.PI * 2.0 * i / count);
+                    if (i > 0) pts.Append(' ');
+                    pts.AppendFormat(CultureInfo.InvariantCulture, "{0:0.##},{1:0.##}", cx + (rr * Math.Cos(a)), cy + (rr * Math.Sin(a)));
+                }
+                sb.AppendFormat(CultureInfo.InvariantCulture, "<polygon points=\"{0}\" fill=\"none\" stroke=\"#CBD5E1\" stroke-width=\"0.75\"/>", pts);
+            }
+
+            for (int s = 0; s < chart.Series.Count; s++)
+            {
+                var ser = chart.Series[s];
+                string color = ChartPalette[s % ChartPalette.Length];
+                var pts = new StringBuilder();
+                for (int i = 0; i < count; i++)
+                {
+                    double v = i < ser.Values.Count ? Math.Max(0, ser.Values[i]) : 0;
+                    double rv = (v / maxVal) * radius;
+                    double a = -Math.PI / 2.0 + (Math.PI * 2.0 * i / count);
+                    if (i > 0) pts.Append(' ');
+                    pts.AppendFormat(CultureInfo.InvariantCulture, "{0:0.##},{1:0.##}", cx + (rv * Math.Cos(a)), cy + (rv * Math.Sin(a)));
+                }
+                sb.AppendFormat(CultureInfo.InvariantCulture, "<polygon points=\"{0}\" fill=\"{1}\" fill-opacity=\"0.2\" stroke=\"{1}\" stroke-width=\"1.75\"/>", pts, color);
             }
         }
 
@@ -541,10 +593,19 @@ namespace Jxls.Npoi.Export
             double zeroY = py + ph - ((0.0 - minVal) / span * ph);
             var cats = chart.Series[0].Categories;
 
-            if (chart.Kind == ChartKind.Column)
+            if (chart.Kind == ChartKind.Column || chart.Kind == ChartKind.Combo)
             {
+                var primarySeries = chart.Series.Where(s => !s.IsSecondaryAxis).ToList();
+                var secondarySeries = chart.Series.Where(s => s.IsSecondaryAxis).ToList();
+                if (primarySeries.Count == 0) primarySeries = chart.Series;
+
+                double pMin = Math.Min(0.0, primarySeries.SelectMany(s => s.Values).DefaultIfEmpty(0).Min());
+                double pMax = Math.Max(0.0, primarySeries.SelectMany(s => s.Values).DefaultIfEmpty(1).Max());
+                double pSpan = Math.Max(1e-9, pMax - pMin);
+                double pZeroY = py + ph - ((0.0 - pMin) / pSpan * ph);
+
                 double groupW = pw / catCount;
-                double barW = Math.Max(3.0, (groupW * 0.72) / chart.Series.Count);
+                double barW = Math.Max(3.0, (groupW * 0.72) / primarySeries.Count);
                 for (int i = 0; i < catCount; i++)
                 {
                     double gx = px + (i * groupW) + (groupW * 0.14);
@@ -553,16 +614,87 @@ namespace Jxls.Npoi.Export
                         "<text x=\"{0:0.##}\" y=\"{1:0.##}\" font-family=\"{2}\" font-size=\"8\" fill=\"#475569\" text-anchor=\"middle\">{3}</text>",
                         px + ((i + 0.5) * groupW), py + ph + 11.0, safeFont, SecurityElement.Escape(catLabel));
 
-                    for (int s = 0; s < chart.Series.Count; s++)
+                    for (int s = 0; s < primarySeries.Count; s++)
                     {
-                        if (i >= chart.Series[s].Values.Count) continue;
-                        double v = chart.Series[s].Values[i];
-                        double vy = py + ph - ((v - minVal) / span * ph);
-                        double top = Math.Min(zeroY, vy);
-                        double bh = Math.Max(1.0, Math.Abs(zeroY - vy));
+                        if (i >= primarySeries[s].Values.Count) continue;
+                        double v = primarySeries[s].Values[i];
+                        double vy = py + ph - ((v - pMin) / pSpan * ph);
+                        double top = Math.Min(pZeroY, vy);
+                        double bh = Math.Max(1.0, Math.Abs(pZeroY - vy));
+                        double bx = gx + (s * barW);
                         sb.AppendFormat(CultureInfo.InvariantCulture,
                             "<rect x=\"{0:0.##}\" y=\"{1:0.##}\" width=\"{2:0.##}\" height=\"{3:0.##}\" fill=\"{4}\"/>",
-                            gx + (s * barW), top, Math.Max(1.5, barW - 1.0), bh, ChartPalette[s % ChartPalette.Length]);
+                            bx, top, Math.Max(1.5, barW - 1.0), bh, ChartPalette[s % ChartPalette.Length]);
+
+                        if (chart.ShowDataLabels)
+                        {
+                            sb.AppendFormat(CultureInfo.InvariantCulture,
+                                "<text x=\"{0:0.##}\" y=\"{1:0.##}\" font-family=\"{2}\" font-size=\"7.5\" fill=\"#1E293B\" text-anchor=\"middle\">{3:0.##}</text>",
+                                bx + (barW / 2.0), Math.Max(py + 8.0, top - 3.0), safeFont, v);
+                        }
+                    }
+                }
+
+                // Secondary Y-axis & line overlay for Combo charts
+                if (secondarySeries.Count > 0)
+                {
+                    double sMin = Math.Min(0.0, secondarySeries.SelectMany(s => s.Values).DefaultIfEmpty(0).Min());
+                    double sMax = Math.Max(0.0, secondarySeries.SelectMany(s => s.Values).DefaultIfEmpty(1).Max());
+                    double sSpan = Math.Max(1e-9, sMax - sMin);
+
+                    sb.AppendFormat(CultureInfo.InvariantCulture,
+                        "<line x1=\"{0:0.##}\" y1=\"{1:0.##}\" x2=\"{0:0.##}\" y2=\"{2:0.##}\" stroke=\"#94A3B8\" stroke-width=\"1\"/>",
+                        px + pw, py, py + ph);
+                    for (int t = 0; t <= 4; t++)
+                    {
+                        double frac = t / 4.0;
+                        double gy = py + ph - (frac * ph);
+                        double tv = sMin + (frac * sSpan);
+                        sb.AppendFormat(CultureInfo.InvariantCulture,
+                            "<text x=\"{0:0.##}\" y=\"{1:0.##}\" font-family=\"{2}\" font-size=\"8\" fill=\"#64748B\" text-anchor=\"start\">{3:0.##}</text>",
+                            px + pw + 4.0, gy + 3.0, safeFont, tv);
+                    }
+
+                    for (int s = 0; s < secondarySeries.Count; s++)
+                    {
+                        var ser = secondarySeries[s];
+                        string color = ChartPalette[(primarySeries.Count + s) % ChartPalette.Length];
+                        var pts = new StringBuilder();
+                        for (int i = 0; i < ser.Values.Count; i++)
+                        {
+                            double cx = px + ((i + 0.5) * groupW);
+                            double cy = py + ph - ((ser.Values[i] - sMin) / sSpan * ph);
+                            if (i > 0) pts.Append(' ');
+                            pts.AppendFormat(CultureInfo.InvariantCulture, "{0:0.##},{1:0.##}", cx, cy);
+                        }
+                        if (ser.Values.Count >= 2)
+                        {
+                            sb.AppendFormat(CultureInfo.InvariantCulture,
+                                "<polyline points=\"{0}\" fill=\"none\" stroke=\"{1}\" stroke-width=\"2\" class=\"secondary-series\"/>",
+                                pts, color);
+                        }
+                    }
+                }
+
+                // Linear trendline overlay on primary series
+                if (primarySeries.Count > 0 && primarySeries[0].HasTrendline && primarySeries[0].Values.Count >= 2)
+                {
+                    var vals = primarySeries[0].Values;
+                    int n = vals.Count;
+                    double sx = 0, sy = 0, sxy = 0, sxx = 0;
+                    for (int i = 0; i < n; i++) { sx += i; sy += vals[i]; sxy += i * vals[i]; sxx += i * i; }
+                    double denom = (n * sxx) - (sx * sx);
+                    if (Math.Abs(denom) > 1e-12)
+                    {
+                        double slope = ((n * sxy) - (sx * sy)) / denom;
+                        double intercept = (sy - (slope * sx)) / n;
+                        double tx1 = px + (0.5 * groupW);
+                        double ty1 = py + ph - ((intercept - pMin) / pSpan * ph);
+                        double tx2 = px + (((n - 1) + 0.5) * groupW);
+                        double ty2 = py + ph - (((intercept + (slope * (n - 1))) - pMin) / pSpan * ph);
+                        sb.AppendFormat(CultureInfo.InvariantCulture,
+                            "<line x1=\"{0:0.##}\" y1=\"{1:0.##}\" x2=\"{2:0.##}\" y2=\"{3:0.##}\" stroke=\"#EF4444\" stroke-width=\"1.5\" stroke-dasharray=\"4,3\" class=\"trendline\"/>",
+                            tx1, ty1, tx2, ty2);
                     }
                 }
             }

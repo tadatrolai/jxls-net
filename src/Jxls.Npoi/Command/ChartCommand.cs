@@ -25,7 +25,7 @@ namespace Jxls.Command.Npoi
 
         public override string Name => CommandName;
 
-        /// <summary>Chart type: <c>column</c> (default), <c>bar</c>, <c>line</c>, <c>pie</c>, <c>doughnut</c>, <c>area</c>, or <c>scatter</c>.</summary>
+        /// <summary>Chart type: <c>column</c> (default), <c>bar</c>, <c>line</c>, <c>pie</c>, <c>doughnut</c>, <c>area</c>, <c>scatter</c>, <c>radar</c>, or <c>combo</c>.</summary>
         public string Type { get; set; } = "column";
 
         /// <summary>Category (X-axis) range in A1 notation (e.g. <c>"A2:A2"</c> or <c>"Data!A2:A2"</c>).</summary>
@@ -36,6 +36,27 @@ namespace Jxls.Command.Npoi
 
         /// <summary>Optional comma-separated series titles (e.g. <c>"Revenue,Profit"</c>).</summary>
         public string? SeriesTitles { get; set; }
+
+        /// <summary>Optional comma-separated secondary Y-axis series ranges for <c>type="combo"</c> charts.</summary>
+        public string? SecondarySeries { get; set; }
+
+        /// <summary>Optional comma-separated secondary series titles for <c>type="combo"</c> charts.</summary>
+        public string? SecondarySeriesTitles { get; set; }
+
+        /// <summary>Secondary plot type for <c>type="combo"</c>: <c>line</c> (default) or <c>area</c>.</summary>
+        public string SecondaryType { get; set; } = "line";
+
+        /// <summary>Stacking mode for bar/column/area/line charts: <c>clustered</c> (default), <c>stacked</c>, or <c>percentStacked</c>.</summary>
+        public string Stacking { get; set; } = "clustered";
+
+        /// <summary>Data labels mode: <c>none</c> (default), <c>value</c>, or <c>percent</c>.</summary>
+        public string ShowDataLabels { get; set; } = "none";
+
+        /// <summary>Optional trendline on primary series: <c>none</c> (default), <c>linear</c>, or <c>movingAvg</c>.</summary>
+        public string Trendline { get; set; } = "none";
+
+        /// <summary>Optional comma-separated hex series colors (e.g. <c>"#2563EB,#10B981"</c>).</summary>
+        public string? SeriesColors { get; set; }
 
         /// <summary>Optional chart title (supports <c>${expr}</c>).</summary>
         public string? Title { get; set; }
@@ -74,6 +95,13 @@ namespace Jxls.Command.Npoi
             string resolvedCategories = EvaluateIfExpression(Categories, context);
             string resolvedSeries = EvaluateIfExpression(Series, context);
             string resolvedSeriesTitles = EvaluateIfExpression(SeriesTitles, context);
+            string resolvedSecondarySeries = EvaluateIfExpression(SecondarySeries, context);
+            string resolvedSecondaryTitles = EvaluateIfExpression(SecondarySeriesTitles, context);
+            string resolvedSecondaryType = EvaluateIfExpression(SecondaryType, context).ToLowerInvariant();
+            string resolvedStacking = EvaluateIfExpression(Stacking, context).ToLowerInvariant();
+            string resolvedDataLabels = EvaluateIfExpression(ShowDataLabels, context).ToLowerInvariant();
+            string resolvedTrendline = EvaluateIfExpression(Trendline, context).ToLowerInvariant();
+            string resolvedSeriesColors = EvaluateIfExpression(SeriesColors, context);
             string resolvedTitle = EvaluateIfExpression(Title, context);
             string resolvedLegend = EvaluateIfExpression(Legend, context).ToLowerInvariant();
 
@@ -97,6 +125,13 @@ namespace Jxls.Command.Npoi
                 CategoriesRange = resolvedCategories,
                 SeriesRanges = seriesRanges,
                 SeriesTitles = SplitComma(resolvedSeriesTitles),
+                SecondarySeriesRanges = SplitComma(resolvedSecondarySeries),
+                SecondarySeriesTitles = SplitComma(resolvedSecondaryTitles),
+                SecondaryChartType = string.IsNullOrWhiteSpace(resolvedSecondaryType) ? "line" : resolvedSecondaryType,
+                Stacking = string.IsNullOrWhiteSpace(resolvedStacking) ? "clustered" : resolvedStacking,
+                ShowDataLabels = string.IsNullOrWhiteSpace(resolvedDataLabels) ? "none" : resolvedDataLabels,
+                Trendline = string.IsNullOrWhiteSpace(resolvedTrendline) ? "none" : resolvedTrendline,
+                SeriesColors = SplitComma(resolvedSeriesColors),
                 Title = resolvedTitle,
                 LegendPosition = string.IsNullOrWhiteSpace(resolvedLegend) ? "bottom" : resolvedLegend,
                 SourceSheetName = area.StartCellRef.SheetName ?? sheetName
@@ -158,6 +193,13 @@ namespace Jxls.Command.Npoi
         public string CategoriesRange { get; set; } = string.Empty;
         public List<string> SeriesRanges { get; set; } = new();
         public List<string> SeriesTitles { get; set; } = new();
+        public List<string> SecondarySeriesRanges { get; set; } = new();
+        public List<string> SecondarySeriesTitles { get; set; } = new();
+        public string SecondaryChartType { get; set; } = "line";
+        public string Stacking { get; set; } = "clustered";
+        public string ShowDataLabels { get; set; } = "none";
+        public string Trendline { get; set; } = "none";
+        public List<string> SeriesColors { get; set; } = new();
         public string Title { get; set; } = string.Empty;
         public string LegendPosition { get; set; } = "bottom";
     }

@@ -32,7 +32,8 @@ namespace Jxls.Npoi.Calculation
     {
         private static readonly HashSet<string> DynamicArrayFunctions = new(StringComparer.OrdinalIgnoreCase)
         {
-            "UNIQUE", "SORT", "FILTER", "SEQUENCE", "TEXTSPLIT", "VSTACK", "HSTACK", "LET", "XMATCH"
+            "UNIQUE", "SORT", "FILTER", "SEQUENCE", "TEXTSPLIT", "VSTACK", "HSTACK", "LET", "XMATCH",
+            "LAMBDA", "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY"
         };
 
         private static readonly Regex RangeRefRegex = new(
@@ -179,6 +180,16 @@ namespace Jxls.Npoi.Calculation
             {
                 matrix = EvalExpression(expr, workbook, sheet, evaluator, env);
             }
+            catch (LambdaAndFunctionalEvaluator.RecursionLimitException)
+            {
+                cell.SetCellValue("#CALC!");
+                return new DynamicArrayResult
+                {
+                    IsDynamicArray = true,
+                    Error = "#CALC!",
+                    Values = new object?[,] { { "#CALC!" } }
+                };
+            }
             catch (DynamicArrayErrorException ex)
             {
                 cell.SetCellValue(ex.ErrorCode);
@@ -305,12 +316,39 @@ namespace Jxls.Npoi.Calculation
             IWorkbook workbook,
             ISheet currentSheet,
             IFormulaEvaluator evaluator,
-            Dictionary<string, object?[,]> env)
+            Dictionary<string, object?[,]> env,
+            int depth = 0)
         {
+            if (depth > LambdaAndFunctionalEvaluator.MaxRecursionDepth)
+            {
+                throw new LambdaAndFunctionalEvaluator.RecursionLimitException();
+            }
+
             expr = StripOuterParens(expr.Trim());
             if (string.IsNullOrEmpty(expr))
             {
                 return Scalar(null);
+            }
+
+            // 0. Direct LAMBDA(...) (args) immediate invocation
+            if (TrySplitImmediateLambdaCall(expr, out string lambdaExpr, out string callArgsStr))
+            {
+                var closureMat = EvalExpression(lambdaExpr, workbook, currentSheet, evaluator, env, depth + 1);
+                if (closureMat.GetLength(0) == 1 && closureMat.GetLength(1) == 1 && closureMat[0, 0] is LambdaClosure closure)
+                {
+                    var callRawArgs = SplitTopLevelArgs(callArgsStr);
+                    var callVals = new List<object?[,]>(callRawArgs.Count);
+                    foreach (var a in callRawArgs)
+                    {
+                        callVals.Add(EvalExpression(a, workbook, currentSheet, evaluator, env, depth + 1));
+                    }
+                    return LambdaAndFunctionalEvaluator.InvokeLambda(
+                        closure,
+                        callVals,
+                        env,
+                        (sub, subEnv, d) => EvalExpression(sub, workbook, currentSheet, evaluator, subEnv, d),
+                        depth + 1);
+                }
             }
 
             // 1. Check LET-bound variables
@@ -350,6 +388,27 @@ namespace Jxls.Npoi.Calculation
                 string fnName = fnMatch.Groups[1].Value.ToUpperInvariant();
                 var rawArgs = SplitTopLevelArgs(fnMatch.Groups[2].Value);
 
+                // Check if calling a LET-bound LAMBDA closure (e.g. fn(10))
+                if (env.TryGetValue(fnName, out var boundFn) &&
+                    boundFn.GetLength(0) == 1 && boundFn.GetLength(1) == 1 &&
+                    boundFn[0, 0] is LambdaClosure boundClosure)
+                {
+                    var callVals = new List<object?[,]>(rawArgs.Count);
+                    foreach (var a in rawArgs)
+                    {
+                        callVals.Add(EvalExpression(a, workbook, currentSheet, evaluator, env, depth + 1));
+                    }
+                    return LambdaAndFunctionalEvaluator.InvokeLambda(
+                        boundClosure,
+                        callVals,
+                        env,
+                        (sub, subEnv, d) => EvalExpression(sub, workbook, currentSheet, evaluator, subEnv, d),
+                        depth + 1);
+                }
+
+                LambdaAndFunctionalEvaluator.EvalCallback cb = (sub, subEnv, d) =>
+                    EvalExpression(sub, workbook, currentSheet, evaluator, subEnv, d);
+
                 return fnName switch
                 {
                     "UNIQUE" => EvalUnique(rawArgs, workbook, currentSheet, evaluator, env),
@@ -361,6 +420,14 @@ namespace Jxls.Npoi.Calculation
                     "HSTACK" => EvalHStack(rawArgs, workbook, currentSheet, evaluator, env),
                     "LET" => EvalLet(rawArgs, workbook, currentSheet, evaluator, env),
                     "XMATCH" => EvalXMatch(rawArgs, workbook, currentSheet, evaluator, env),
+                    "LAMBDA" => Scalar(LambdaAndFunctionalEvaluator.ParseLambda(rawArgs, env)),
+                    "MAP" => LambdaAndFunctionalEvaluator.EvalMap(rawArgs, env, cb, depth),
+                    "REDUCE" => LambdaAndFunctionalEvaluator.EvalReduce(rawArgs, env, cb, depth),
+                    "SCAN" => LambdaAndFunctionalEvaluator.EvalScan(rawArgs, env, cb, depth),
+                    "BYROW" => LambdaAndFunctionalEvaluator.EvalByRow(rawArgs, env, cb, depth),
+                    "BYCOL" => LambdaAndFunctionalEvaluator.EvalByCol(rawArgs, env, cb, depth),
+                    "MAKEARRAY" => LambdaAndFunctionalEvaluator.EvalMakeArray(rawArgs, env, cb, depth),
+                    "IF" => EvalIf(rawArgs, workbook, currentSheet, evaluator, env, depth),
                     "SUM" => EvalAggregate(rawArgs, workbook, currentSheet, evaluator, env, "SUM"),
                     "AVERAGE" => EvalAggregate(rawArgs, workbook, currentSheet, evaluator, env, "AVERAGE"),
                     "COUNT" => EvalAggregate(rawArgs, workbook, currentSheet, evaluator, env, "COUNT"),
@@ -379,6 +446,55 @@ namespace Jxls.Npoi.Calculation
             }
 
             throw new DynamicArrayErrorException("#NAME?");
+        }
+
+        private static bool TrySplitImmediateLambdaCall(string expr, out string lambdaExpr, out string callArgsStr)
+        {
+            lambdaExpr = string.Empty;
+            callArgsStr = string.Empty;
+            if (!expr.StartsWith("LAMBDA", StringComparison.OrdinalIgnoreCase) &&
+                !expr.StartsWith("_xlfn.LAMBDA", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            int open1 = expr.IndexOf('(');
+            if (open1 < 0 || !expr.EndsWith(")", StringComparison.Ordinal)) return false;
+
+            int depth = 0;
+            bool inStr = false;
+            int close1 = -1;
+            for (int i = open1; i < expr.Length; i++)
+            {
+                char ch = expr[i];
+                if (ch == '"') inStr = !inStr;
+                if (inStr) continue;
+                if (ch == '(') depth++;
+                else if (ch == ')')
+                {
+                    depth--;
+                    if (depth == 0) { close1 = i; break; }
+                }
+            }
+
+            if (close1 <= open1 || close1 >= expr.Length - 1) return false;
+            string rest = expr.Substring(close1 + 1).Trim();
+            if (!rest.StartsWith("(", StringComparison.Ordinal) || !rest.EndsWith(")", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            lambdaExpr = expr.Substring(0, close1 + 1);
+            callArgsStr = rest.Substring(1, rest.Length - 2);
+            return true;
+        }
+
+        private static object?[,] EvalIf(
+            List<string> args, IWorkbook wb, ISheet sheet, IFormulaEvaluator eval, Dictionary<string, object?[,]> env, int depth)
+        {
+            if (args.Count < 2) throw new DynamicArrayErrorException("#VALUE!");
+            bool cond = ToBool(FirstScalar(EvalExpression(args[0], wb, sheet, eval, env, depth + 1)));
+            if (cond) return EvalExpression(args[1], wb, sheet, eval, env, depth + 1);
+            return args.Count >= 3 ? EvalExpression(args[2], wb, sheet, eval, env, depth + 1) : Scalar(false);
         }
 
         private static object?[,] EvalUnique(

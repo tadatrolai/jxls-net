@@ -18,6 +18,9 @@ namespace Jxls.Npoi.Export
         Line,
         Area,
         Pie,
+        Doughnut,
+        Radar,
+        Combo,
         Scatter
     }
 
@@ -27,6 +30,8 @@ namespace Jxls.Npoi.Export
         public List<string> Categories { get; set; } = new();
         public List<double> XValues { get; set; } = new();
         public List<double> Values { get; set; } = new();
+        public bool IsSecondaryAxis { get; set; }
+        public bool HasTrendline { get; set; }
     }
 
     public sealed class ExtractedChart
@@ -34,6 +39,9 @@ namespace Jxls.Npoi.Export
         public ChartKind Kind { get; set; } = ChartKind.Column;
         public string Title { get; set; } = string.Empty;
         public bool HasLegend { get; set; } = true;
+        public bool ShowDataLabels { get; set; }
+        public bool ShowPercentLabels { get; set; }
+        public string Stacking { get; set; } = "clustered";
         public int Col1 { get; set; }
         public int Row1 { get; set; }
         public int Col2 { get; set; } = 8;
@@ -284,13 +292,87 @@ namespace Jxls.Npoi.Export
                 HasLegend = ctChart.legend != null
             };
 
-            if (plot.barChart != null && plot.barChart.Count > 0)
+            // Combo chart: both barChart and lineChart/areaChart present in plotArea
+            bool hasBar = plot.barChart != null && plot.barChart.Count > 0;
+            bool hasLine = plot.lineChart != null && plot.lineChart.Count > 0;
+            bool hasArea = plot.areaChart != null && plot.areaChart.Count > 0;
+
+            if (hasBar && (hasLine || hasArea))
             {
-                var bc = plot.barChart[0];
-                extracted.Kind = bc.barDir?.val == ST_BarDir.bar ? ChartKind.Bar : ChartKind.Column;
+                extracted.Kind = ChartKind.Combo;
+                var bc = plot.barChart![0];
+                ApplyBarMeta(extracted, bc);
                 if (bc.ser != null)
                 {
                     foreach (var s in bc.ser)
+                    {
+                        var ser = BuildSeries(workbook, sheet, s.tx, s.cat, s.val, extracted.Series.Count + 1);
+                        ser.HasTrendline = s.trendline != null && s.trendline.Count > 0;
+                        extracted.Series.Add(ser);
+                    }
+                }
+                if (hasLine && plot.lineChart![0].ser != null)
+                {
+                    foreach (var s in plot.lineChart[0].ser)
+                    {
+                        var ser = BuildSeries(workbook, sheet, s.tx, s.cat, s.val, extracted.Series.Count + 1);
+                        ser.IsSecondaryAxis = true;
+                        ser.HasTrendline = s.trendline != null && s.trendline.Count > 0;
+                        extracted.Series.Add(ser);
+                    }
+                }
+                else if (hasArea && plot.areaChart![0].ser != null)
+                {
+                    foreach (var s in plot.areaChart[0].ser)
+                    {
+                        var ser = BuildSeries(workbook, sheet, s.tx, s.cat, s.val, extracted.Series.Count + 1);
+                        ser.IsSecondaryAxis = true;
+                        extracted.Series.Add(ser);
+                    }
+                }
+                return extracted;
+            }
+
+            if (hasBar)
+            {
+                var bc = plot.barChart![0];
+                extracted.Kind = bc.barDir?.val == ST_BarDir.bar ? ChartKind.Bar : ChartKind.Column;
+                ApplyBarMeta(extracted, bc);
+                if (bc.ser != null)
+                {
+                    foreach (var s in bc.ser)
+                    {
+                        var ser = BuildSeries(workbook, sheet, s.tx, s.cat, s.val, extracted.Series.Count + 1);
+                        ser.HasTrendline = s.trendline != null && s.trendline.Count > 0;
+                        extracted.Series.Add(ser);
+                    }
+                }
+                return extracted;
+            }
+
+            if (plot.doughnutChart != null && plot.doughnutChart.Count > 0)
+            {
+                extracted.Kind = ChartKind.Doughnut;
+                var dc = plot.doughnutChart[0];
+                ApplyDataLabelsMeta(extracted, dc.dLbls);
+                if (dc.ser != null)
+                {
+                    foreach (var s in dc.ser)
+                    {
+                        extracted.Series.Add(BuildSeries(workbook, sheet, s.tx, s.cat, s.val, extracted.Series.Count + 1));
+                    }
+                }
+                return extracted;
+            }
+
+            if (plot.radarChart != null && plot.radarChart.Count > 0)
+            {
+                extracted.Kind = ChartKind.Radar;
+                var rc = plot.radarChart[0];
+                ApplyDataLabelsMeta(extracted, rc.dLbls);
+                if (rc.ser != null)
+                {
+                    foreach (var s in rc.ser)
                     {
                         extracted.Series.Add(BuildSeries(workbook, sheet, s.tx, s.cat, s.val, extracted.Series.Count + 1));
                     }
@@ -579,6 +661,27 @@ namespace Jxls.Npoi.Export
                 return num.numLit.pt.OrderBy(p => p.idx).Select(p => ParseDouble(p.v)).ToList();
             }
             return list;
+        }
+
+        private static void ApplyBarMeta(ExtractedChart extracted, CT_BarChart bc)
+        {
+            if (bc.grouping != null)
+            {
+                extracted.Stacking = bc.grouping.val switch
+                {
+                    ST_BarGrouping.stacked => "stacked",
+                    ST_BarGrouping.percentStacked => "percentStacked",
+                    _ => "clustered"
+                };
+            }
+            ApplyDataLabelsMeta(extracted, bc.dLbls);
+        }
+
+        private static void ApplyDataLabelsMeta(ExtractedChart extracted, CT_DLbls? dLbls)
+        {
+            if (dLbls == null) return;
+            if (dLbls.showVal?.val == 1) extracted.ShowDataLabels = true;
+            if (dLbls.showPercent?.val == 1) extracted.ShowPercentLabels = true;
         }
 
         private static ExtractedChart? ExtractFromXml(IWorkbook workbook, XSSFSheet sheet, XDocument doc)

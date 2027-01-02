@@ -5,6 +5,7 @@ using System.IO;
 using Jxls.Area;
 using Jxls.Command;
 using Jxls.Common;
+using Jxls.Npoi.Barcodes.Encoders;
 using Jxls.Transform.Npoi;
 using NPOI.SS.UserModel;
 
@@ -25,8 +26,18 @@ namespace Jxls.Npoi.Barcodes
         /// <summary>Expression evaluating to the barcode payload text.</summary>
         public string? Value { get; set; }
 
-        /// <summary>Barcode symbology: <c>Code128</c> (default) or <c>Code39</c>.</summary>
+        /// <summary>
+        /// Barcode symbology: <c>Code128</c> (default), <c>Code39</c>, <c>GS1-128</c>,
+        /// <c>EAN13</c>, <c>UPCA</c>, <c>DataMatrix</c>, or <c>PDF417</c>.
+        /// </summary>
         public string? Format { get; set; } = "Code128";
+
+        /// <summary>Alias for <see cref="Format"/> so templates may use either <c>format="..."</c> or <c>type="..."</c>.</summary>
+        public string? Type
+        {
+            get => Format;
+            set => Format = value;
+        }
 
         /// <summary>Bar image height in pixels (default <c>60</c>).</summary>
         public int Height { get; set; } = 60;
@@ -111,20 +122,117 @@ namespace Jxls.Npoi.Barcodes
         }
 
         /// <summary>
-        /// Renders a 1D barcode (<c>Code128</c> or <c>Code39</c>) into a valid PNG byte array using pure managed C#.
+        /// Renders a 1D or 2D barcode (<c>Code128</c>, <c>Code39</c>, <c>GS1-128</c>, <c>EAN13</c>, <c>UPCA</c>,
+        /// <c>DataMatrix</c>, or <c>PDF417</c>) into a valid PNG byte array using pure managed C#.
         /// </summary>
         public static byte[] GenerateBarcodePng(string payload, string format = "Code128", int height = 60, int moduleWidth = 2, int quietZone = 10)
         {
             if (string.IsNullOrEmpty(payload)) throw new ArgumentException("Barcode payload cannot be empty.", nameof(payload));
 
-            bool[] modules = (format ?? "Code128").Trim().ToUpperInvariant() switch
+            string fmt = (format ?? "Code128").Trim().ToUpperInvariant();
+            if (fmt == "DATAMATRIX" || fmt == "DATA-MATRIX" || fmt == "DM")
+            {
+                bool[,] matrix = DataMatrixEncoder.Encode(payload);
+                int scale = Math.Max(2, moduleWidth * 2);
+                return RenderMatrixToPng(matrix, scale, scale, Math.Max(2, quietZone / 2));
+            }
+            if (fmt == "PDF417" || fmt == "PDF-417")
+            {
+                bool[,] matrix = Pdf417Encoder.Encode(payload);
+                int mw = Math.Max(1, moduleWidth);
+                int mh = Math.Max(3, mw * 3);
+                return RenderMatrixToPng(matrix, mw, mh, Math.Max(4, quietZone / 2));
+            }
+
+            bool[] modules = fmt switch
             {
                 "CODE128" or "CODE-128" => EncodeCode128B(payload),
+                "GS1-128" or "GS1128" or "EAN128" or "EAN-128" => EncodeGs1128(payload),
                 "CODE39" or "CODE-39" => EncodeCode39(payload),
-                _ => throw new JxlsException($"Unsupported barcode format '{format}'. Expected 'Code128' or 'Code39'.")
+                "EAN13" or "EAN-13" => EanUpcEncoder.EncodeEan13(payload),
+                "UPCA" or "UPC-A" => EanUpcEncoder.EncodeUpcA(payload),
+                _ => throw new JxlsException($"Unsupported barcode format '{format}'. Expected Code128, Code39, GS1-128, EAN13, UPCA, DataMatrix, or PDF417.")
             };
 
             return RenderModulesToPng(modules, Math.Max(10, height), Math.Max(1, moduleWidth), Math.Max(0, quietZone));
+        }
+
+        private static bool[] EncodeGs1128(string payload)
+        {
+            // Strip human-readable parentheses around GS1 Application Identifiers e.g. "(01)12345678901231(17)271231"
+            string normalized = payload.Replace("(", "").Replace(")", "");
+            const int startCodeB = 104;
+            const int fnc1 = 102;
+            const int stopCode = 106;
+
+            var codes = new List<int>(normalized.Length + 4) { startCodeB, fnc1 };
+            int checksum = startCodeB + (fnc1 * 1);
+
+            for (int i = 0; i < normalized.Length; i++)
+            {
+                int ch = normalized[i];
+                if (ch < 32 || ch > 126)
+                {
+                    throw new JxlsException($"GS1-128 supports printable ASCII characters (32..126), found '{normalized[i]}'.");
+                }
+                int code = ch - 32;
+                codes.Add(code);
+                checksum += code * (i + 2);
+            }
+
+            codes.Add(checksum % 103);
+            codes.Add(stopCode);
+
+            var bits = new List<bool>(codes.Count * 11 + 2);
+            foreach (int code in codes)
+            {
+                string pattern = Code128Patterns[code];
+                bool isBar = true;
+                foreach (char widthChar in pattern)
+                {
+                    int w = widthChar - '0';
+                    for (int k = 0; k < w; k++) bits.Add(isBar);
+                    isBar = !isBar;
+                }
+            }
+            return bits.ToArray();
+        }
+
+        private static byte[] RenderMatrixToPng(bool[,] matrix, int moduleWidth, int moduleHeight, int quietZone)
+        {
+            int rows = matrix.GetLength(0);
+            int cols = matrix.GetLength(1);
+            int width = (cols + (quietZone * 2)) * moduleWidth;
+            int height = (rows + (quietZone * 2)) * moduleHeight;
+
+            int stride = width + 1;
+            var raw = new byte[stride * height];
+            for (int py = 0; py < height; py++)
+            {
+                int rowOffset = py * stride;
+                raw[rowOffset] = 0; // PNG filter: None
+                int mr = (py / moduleHeight) - quietZone;
+                for (int px = 0; px < width; px++)
+                {
+                    int mc = (px / moduleWidth) - quietZone;
+                    bool black = mr >= 0 && mr < rows && mc >= 0 && mc < cols && matrix[mr, mc];
+                    raw[rowOffset + 1 + px] = black ? (byte)0x00 : (byte)0xFF;
+                }
+            }
+
+            byte[] zlibData = WrapUncompressedZlib(raw);
+            using var ms = new MemoryStream();
+            ms.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, 0, 8);
+
+            var ihdr = new byte[13];
+            WriteBigEndianUInt32(ihdr, 0, (uint)width);
+            WriteBigEndianUInt32(ihdr, 4, (uint)height);
+            ihdr[8] = 8; // 8-bit grayscale
+            ihdr[9] = 0;
+            WritePngChunk(ms, "IHDR", ihdr);
+            WritePngChunk(ms, "IDAT", zlibData);
+            WritePngChunk(ms, "IEND", Array.Empty<byte>());
+            return ms.ToArray();
         }
 
         // Standard ISO/IEC 15417 Code 128 patterns (values 0..106)

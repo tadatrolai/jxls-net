@@ -17,7 +17,7 @@ namespace Jxls.Npoi.Calculation
     {
         public static UDFFinder CreateModernPolyfillFinder()
         {
-            string[] names =
+            var names = new List<string>
             {
                 "IFNA",
                 "IFS",
@@ -28,7 +28,7 @@ namespace Jxls.Npoi.Calculation
                 "MAXIFS",
                 "MINIFS"
             };
-            FreeRefFunction[] impls =
+            var impls = new List<FreeRefFunction>
             {
                 new IfNaFunction(),
                 new IfsFunction(),
@@ -39,7 +39,12 @@ namespace Jxls.Npoi.Calculation
                 new MaxMinIfsFunction(isMax: true),
                 new MaxMinIfsFunction(isMax: false)
             };
-            return new DefaultUDFFinder(names, impls);
+
+            var (extraNames, extraImpls) = FinancialAndStatFunctions.GetRegistrations();
+            names.AddRange(extraNames);
+            impls.AddRange(extraImpls);
+
+            return new DefaultUDFFinder(names.ToArray(), impls.ToArray());
         }
 
         public static UDFFinder CreateCustomUdfFinder(IDictionary<string, Func<object?[], object?>> customFunctions)

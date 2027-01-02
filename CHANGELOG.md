@@ -5,6 +5,24 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.1.0] - 2027-01-02
+
+### Added
+- **Declarative Excel Tables (`jx:table`), Table Slicers (`jx:slicer`) & Structured Reference Evaluator (`TableCommand`, `TablePreWriteAction`, `SlicerCommand`, `SlicerPreWriteAction`, `StructuredReferenceResolver`)**:
+  - `jx:table(tableName="SalesTable" style="TableStyleMedium9" showTotalRow="true" totals="Qty:SUM,Amount:SUM" lastCell="D2")` materializes native OOXML `XSSFTable` (`ListObject`) with AutoFilter, banded rows/columns, sanitized names, and native Total Row `SUBTOTAL(109/101/...)` formulas.
+  - `jx:slicer(table="SalesTable" column="Region" caption="Filter Region" columns="2" lastCell="F1")` injects native OOXML `xl/slicerCaches/slicerCacheN.xml` and `xl/slicers/slicerN.xml` parts linked to `XSSFTable` columns.
+  - `StructuredReferenceResolver` automatically translates Excel Table structured references (`SalesTable[Amount]`, `SalesTable[[#Totals],[Amount]]`, `[@Qty]*[@Price]`) into standard A1 ranges prior to formula evaluation.
+- **Charts v2 (`jx:chart`, `ChartPreWriteAction`, `ChartDataExtractor`, `NpoiSvgExporter`, `PdfChartRenderer`)**:
+  - Added **Combo Dual-Axis** charts (`type="combo"`, `secondarySeries`, `secondarySeriesTitles`, `secondaryType="line|area"` with right-side secondary Y-axis), **Doughnut** (`type="doughnut"`), **Radar** (`type="radar"`), **Stacking** (`stacking="clustered|stacked|percentStacked"`), **Data Labels** (`showDataLabels="value|percent"`), and **Trendlines** (`trendline="linear|movingAvg"`).
+  - Full vector rendering parity in both SVG (`NpoiSvgExporter`) and PDF (`PdfChartRenderer`).
+- **Excel 365 `LAMBDA`, Functional Array Engine, `REGEX*` & Financial/Statistical Functions (`LambdaAndFunctionalEvaluator`, `FinancialAndStatFunctions`, `DynamicArrayEvaluator`, `ModernExcelFunctions`)**:
+  - Added pure-managed `LAMBDA`, `MAP`, `REDUCE`, `SCAN`, `BYROW`, `BYCOL`, `MAKEARRAY` (with recursion depth guard `<= 64` returning `#CALC!`) and `IF` inside lambdas.
+  - Added `REGEXMATCH`, `REGEXEXTRACT`, `REGEXREPLACE` (with ReDoS timeout protection) and Financial/Statistical functions: `XIRR`, `XNPV`, `IRR`, `MIRR`, `PMT`, `IPMT`, `PPMT`, `RATE`, `NPER`, `FORECAST.LINEAR`, `PERCENTILE.INC`, `STDEV.S`, and `CORREL`.
+- **2D & Retail Barcodes v2 (`Jxls.Npoi.Barcodes`)**:
+  - Added 100% pure-managed encoders for **DataMatrix (ECC200)**, **PDF417 (GF(929) Reed-Solomon)**, **EAN-13**, **UPC-A** (with Modulo-10 check-digit validation/auto-generation), and **GS1-128** (`FNC1`).
+- **Validator**:
+  - Registered `table` and `slicer` in `JxlsTemplateValidator.BuiltInCommands`.
+
 ## [7.0.0] - 2027-01-02
 
 ### Added

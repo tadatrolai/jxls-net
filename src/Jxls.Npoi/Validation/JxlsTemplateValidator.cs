@@ -43,6 +43,8 @@ namespace Jxls.Validation.Npoi
             HtmlCommand.CommandName,
             ChartCommand.CommandName,
             FormatCommand.CommandName,
+            TableCommand.CommandName,
+            SlicerCommand.CommandName,
             CheckboxCommand.CommandName,
             PivotCommand.CommandName,
             LockCommand.CommandName,

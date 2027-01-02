@@ -108,16 +108,20 @@ namespace Jxls.Npoi.Pdf
             }
 
             float bottomPad = chart.HasLegend ? 28f : 18f;
-            float leftPad = chart.Kind == ChartKind.Pie ? 12f : 34f;
-            float rightPad = 12f;
+            float leftPad = (chart.Kind == ChartKind.Pie || chart.Kind == ChartKind.Doughnut || chart.Kind == ChartKind.Radar) ? 12f : 34f;
+            float rightPad = chart.Kind == ChartKind.Combo ? 34f : 12f;
             float plotX = x + leftPad;
             float plotY = y + topPad;
             float plotW = Math.Max(30f, w - leftPad - rightPad);
             float plotH = Math.Max(30f, h - topPad - bottomPad);
 
-            if (chart.Kind == ChartKind.Pie)
+            if (chart.Kind == ChartKind.Pie || chart.Kind == ChartKind.Doughnut)
             {
-                DrawPieChart(page, chart.Series[0], plotX, plotY, plotW, plotH);
+                DrawPieChart(page, chart.Series[0], plotX, plotY, plotW, plotH, isDoughnut: chart.Kind == ChartKind.Doughnut);
+            }
+            else if (chart.Kind == ChartKind.Radar)
+            {
+                DrawRadarChart(page, chart, plotX, plotY, plotW, plotH);
             }
             else if (chart.Kind == ChartKind.Bar)
             {
@@ -132,7 +136,7 @@ namespace Jxls.Npoi.Pdf
             {
                 float lx = x + 12f;
                 float ly = y + h - 8f;
-                var labels = chart.Kind == ChartKind.Pie
+                var labels = (chart.Kind == ChartKind.Pie || chart.Kind == ChartKind.Doughnut)
                     ? chart.Series[0].Categories
                     : chart.Series.Select(s => s.Name).ToList();
 
@@ -148,7 +152,7 @@ namespace Jxls.Npoi.Pdf
             }
         }
 
-        private static void DrawPieChart(PdfPage page, ExtractedChartSeries series, float px, float py, float pw, float ph)
+        private static void DrawPieChart(PdfPage page, ExtractedChartSeries series, float px, float py, float pw, float ph, bool isDoughnut = false)
         {
             double total = series.Values.Where(v => v > 0).Sum();
             if (total <= 0) return;
@@ -174,6 +178,59 @@ namespace Jxls.Npoi.Pdf
                 }
                 page.FillPolygon(poly, cr, cg, cb);
                 angle += sweep;
+            }
+
+            if (isDoughnut)
+            {
+                float innerR = r * 0.48f;
+                var hole = new List<(float X, float YTop)>(24);
+                for (int k = 0; k < 24; k++)
+                {
+                    double a = (Math.PI * 2.0 * k) / 24.0;
+                    hole.Add((cx + (float)(innerR * Math.Cos(a)), cy + (float)(innerR * Math.Sin(a))));
+                }
+                page.FillPolygon(hole, 1f, 1f, 1f);
+            }
+        }
+
+        private static void DrawRadarChart(PdfPage page, ExtractedChart chart, float px, float py, float pw, float ph)
+        {
+            int count = chart.Series.Max(s => s.Values.Count);
+            if (count < 3) return;
+            double maxVal = chart.Series.SelectMany(s => s.Values).DefaultIfEmpty(1).Max();
+            if (maxVal <= 0) maxVal = 1.0;
+
+            float cx = px + (pw / 2f);
+            float cy = py + (ph / 2f);
+            float r = Math.Max(12f, (Math.Min(pw, ph) / 2f) - 10f);
+
+            // Grid rings + spokes
+            for (int ring = 1; ring <= 3; ring++)
+            {
+                float rr = r * ring / 3f;
+                var ringPts = new List<(float X, float YTop)>(count + 1);
+                for (int i = 0; i <= count; i++)
+                {
+                    double a = -Math.PI / 2.0 + (Math.PI * 2.0 * (i % count) / count);
+                    ringPts.Add((cx + (float)(rr * Math.Cos(a)), cy + (float)(rr * Math.Sin(a))));
+                }
+                page.DrawPolyline(ringPts, 0.45f, 0.85f, 0.88f, 0.91f);
+            }
+
+            for (int s = 0; s < chart.Series.Count; s++)
+            {
+                var ser = chart.Series[s];
+                var (cr, cg, cb) = Palette[s % Palette.Length];
+                var pts = new List<(float X, float YTop)>(count + 1);
+                for (int i = 0; i <= count; i++)
+                {
+                    int idx = i % count;
+                    double v = idx < ser.Values.Count ? Math.Max(0, ser.Values[idx]) : 0;
+                    float rv = (float)(v / maxVal * r);
+                    double a = -Math.PI / 2.0 + (Math.PI * 2.0 * idx / count);
+                    pts.Add((cx + (float)(rv * Math.Cos(a)), cy + (float)(rv * Math.Sin(a))));
+                }
+                page.DrawPolyline(pts, 1.4f, cr, cg, cb);
             }
         }
 
@@ -237,10 +294,19 @@ namespace Jxls.Npoi.Pdf
             float zeroY = py + ph - (float)((0.0 - minVal) / span * ph);
             var cats = chart.Series[0].Categories;
 
-            if (chart.Kind == ChartKind.Column)
+            if (chart.Kind == ChartKind.Column || chart.Kind == ChartKind.Combo)
             {
+                var primarySeries = chart.Series.Where(s => !s.IsSecondaryAxis).ToList();
+                var secondarySeries = chart.Series.Where(s => s.IsSecondaryAxis).ToList();
+                if (primarySeries.Count == 0) primarySeries = chart.Series;
+
+                double pMin = Math.Min(0.0, primarySeries.SelectMany(s => s.Values).DefaultIfEmpty(0).Min());
+                double pMax = Math.Max(0.0, primarySeries.SelectMany(s => s.Values).DefaultIfEmpty(1).Max());
+                double pSpan = Math.Max(1e-9, pMax - pMin);
+                float pZeroY = py + ph - (float)((0.0 - pMin) / pSpan * ph);
+
                 float groupW = pw / catCount;
-                float barW = Math.Max(2.5f, (groupW * 0.72f) / chart.Series.Count);
+                float barW = Math.Max(2.5f, (groupW * 0.72f) / primarySeries.Count);
                 for (int i = 0; i < catCount; i++)
                 {
                     float gx = px + (i * groupW) + (groupW * 0.14f);
@@ -248,16 +314,59 @@ namespace Jxls.Npoi.Pdf
                     float lw = page.MeasureTextWidth(lbl, 6f, false);
                     page.DrawUnclippedText(lbl, px + ((i + 0.5f) * groupW) - (lw / 2f), py + ph + 8f, false, false, 6f, 0.28f, 0.33f, 0.41f);
 
-                    for (int s = 0; s < chart.Series.Count; s++)
+                    for (int s = 0; s < primarySeries.Count; s++)
                     {
-                        if (i >= chart.Series[s].Values.Count) continue;
-                        double v = chart.Series[s].Values[i];
-                        float vy = py + ph - (float)((v - minVal) / span * ph);
-                        float top = Math.Min(zeroY, vy);
-                        float bh = Math.Max(1f, Math.Abs(zeroY - vy));
+                        if (i >= primarySeries[s].Values.Count) continue;
+                        double v = primarySeries[s].Values[i];
+                        float vy = py + ph - (float)((v - pMin) / pSpan * ph);
+                        float top = Math.Min(pZeroY, vy);
+                        float bh = Math.Max(1f, Math.Abs(pZeroY - vy));
                         var (cr, cg, cb) = Palette[s % Palette.Length];
-                        page.FillRect(gx + (s * barW), top, Math.Max(1.2f, barW - 0.8f), bh, cr, cg, cb);
+                        float bx = gx + (s * barW);
+                        page.FillRect(bx, top, Math.Max(1.2f, barW - 0.8f), bh, cr, cg, cb);
+
+                        if (chart.ShowDataLabels)
+                        {
+                            string dl = v.ToString("0.##", CultureInfo.InvariantCulture);
+                            page.DrawUnclippedText(dl, bx, Math.Max(py + 6f, top - 2f), false, false, 5.5f, 0.15f, 0.20f, 0.28f);
+                        }
                     }
+                }
+
+                // Draw secondary Y-axis + line overlay for Combo charts
+                if (secondarySeries.Count > 0)
+                {
+                    double sMin = Math.Min(0.0, secondarySeries.SelectMany(s => s.Values).DefaultIfEmpty(0).Min());
+                    double sMax = Math.Max(0.0, secondarySeries.SelectMany(s => s.Values).DefaultIfEmpty(1).Max());
+                    double sSpan = Math.Max(1e-9, sMax - sMin);
+                    page.DrawLine(px + pw, py, px + pw, py + ph, 0.7f, 0.58f, 0.64f, 0.72f);
+                    for (int t = 0; t <= 4; t++)
+                    {
+                        float frac = t / 4f;
+                        float gy = py + ph - (frac * ph);
+                        double tv = sMin + (frac * sSpan);
+                        page.DrawUnclippedText(tv.ToString("0.##", CultureInfo.InvariantCulture), px + pw + 3f, gy + 2f, false, false, 6f, 0.39f, 0.45f, 0.55f);
+                    }
+
+                    for (int s = 0; s < secondarySeries.Count; s++)
+                    {
+                        var ser = secondarySeries[s];
+                        var (cr, cg, cb) = Palette[(primarySeries.Count + s) % Palette.Length];
+                        var pts = new List<(float X, float YTop)>(ser.Values.Count);
+                        for (int i = 0; i < ser.Values.Count; i++)
+                        {
+                            float cx = px + ((i + 0.5f) * groupW);
+                            float cy = py + ph - (float)((ser.Values[i] - sMin) / sSpan * ph);
+                            pts.Add((cx, cy));
+                        }
+                        if (pts.Count >= 2) page.DrawPolyline(pts, 1.6f, cr, cg, cb);
+                    }
+                }
+
+                // Linear trendline overlay on first primary series if requested
+                if (primarySeries.Count > 0 && primarySeries[0].HasTrendline && primarySeries[0].Values.Count >= 2)
+                {
+                    DrawLinearTrendline(page, primarySeries[0].Values, px, py, pw, ph, pMin, pSpan, groupW);
                 }
             }
             else if (chart.Kind == ChartKind.Scatter)
@@ -321,6 +430,33 @@ namespace Jxls.Npoi.Pdf
                     }
                 }
             }
+        }
+
+        private static void DrawLinearTrendline(
+            PdfPage page,
+            List<double> values,
+            float px, float py, float pw, float ph,
+            double minVal, double span, float groupW)
+        {
+            int n = values.Count;
+            double sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+            for (int i = 0; i < n; i++)
+            {
+                sumX += i;
+                sumY += values[i];
+                sumXY += i * values[i];
+                sumXX += i * i;
+            }
+            double denom = (n * sumXX) - (sumX * sumX);
+            if (Math.Abs(denom) < 1e-12) return;
+            double slope = ((n * sumXY) - (sumX * sumY)) / denom;
+            double intercept = (sumY - (slope * sumX)) / n;
+
+            float x1 = px + (0.5f * groupW);
+            float y1 = py + ph - (float)((intercept - minVal) / span * ph);
+            float x2 = px + (((n - 1) + 0.5f) * groupW);
+            float y2 = py + ph - (float)(((intercept + (slope * (n - 1))) - minVal) / span * ph);
+            page.DrawLine(x1, y1, x2, y2, 1.1f, 0.93f, 0.27f, 0.27f);
         }
     }
 }
