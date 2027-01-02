@@ -5,6 +5,19 @@ All notable changes to **Jxls.Net** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.1] - 2027-01-02
+
+### Changed
+- **96% Smaller `Jxls.Cli` Global Tool Package (`149.16 MB` → `5.94 MB`)**:
+  - Excluded transitive `SkiaSharp.NativeAssets.*` runtime binaries and `.pdb` symbols from `Jxls.Cli.csproj` (the CLI only uses NPOI spreadsheet parsing/writing and never invokes SkiaSharp native rendering).
+  - `Jxls.Npoi` library consumers remain unaffected.
+
+### Added
+- **PDF & CLI Demos in `samples/`**:
+  - Updated `samples/Jxls.Sample.Console` to demonstrate pure-managed Excel-to-PDF export (`BuildAndFillToPdf`).
+  - Added `GET /reports/employees.pdf` endpoint to `samples/Jxls.Sample.WebApi`.
+  - Documented `jxls validate` and `jxls fill` CLI workflows in `samples/README.md`.
+
 ## [4.0.0] - 2027-01-02
 
 ### Added
